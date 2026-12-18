@@ -445,7 +445,7 @@ def compute_fire_indices(force_recompute=False, persist=False):
     ffmc0, dmc0, dc0, init_source = load_fire_initialization(target_grid)
     logger.info(f"Forecast fire-code initialization source: {init_source}")
 
-    dc, dmc, ffmc, isi, bui, fwi = xclim.indices.cffwis_indices(
+    dc, dmc, ffmc, isi, bui, fwi = xclim.compute.cffwis_indices(
         tas=noon_tas, pr=noon_pr, sfcWind=noon_wind, hurs=noon_hurs,
         lat=lat, ffmc0=ffmc0, dmc0=dmc0, dc0=dc0,
     )

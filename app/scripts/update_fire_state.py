@@ -240,7 +240,7 @@ def update_state_for_date(target_date=None, source="aifs_shortlead", weather_pat
     hurs = _add_time(weather["hurs"])
     wind = _add_time(weather["wind"])
 
-    dc, dmc, ffmc, isi, bui, fwi = xclim.indices.cffwis_indices(
+    dc, dmc, ffmc, isi, bui, fwi = xclim.compute.cffwis_indices(
         tas=tas, pr=pr, sfcWind=wind, hurs=hurs, lat=lat,
         ffmc0=ffmc0, dmc0=dmc0, dc0=dc0,
     )
