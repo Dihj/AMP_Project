@@ -1,19 +1,25 @@
-# Madagascar fire weather monitoring
+# Feux Météo Madagascar
 
-Flask and Leaflet application with a scheduled AIFS and MODIS processing job.
-The French forecast views read the same versioned NetCDF snapshot.
-The numerical forecasts and detections are decision support. Consult [DGM](https://www.meteomadagascar.mg/vigilance/) for official vigilance.
+Feux Météo combines weather forecasts, vegetation observations and satellite fire detections for Madagascar. The French interface supports comparisons by grid cell, district and protected area.
 
-- [Scientific assessment, corrections, case studies and references](docs/fire_weather.md)
-- [Setup, regeneration, deployment and rollback](docs/operations.md)
-- [National, province and district comparisons](docs/fire_comparison.csv)
-- [Daily AIFS replay](docs/replay.csv) and [2024 historical detection analysis](docs/detections_2024.json)
+| Layer | Interpretation |
+| --- | --- |
+| FWI | Fire weather severity on the Canadian scale |
+| FWI relatif | FWI compared with the historical distribution for the same location and month |
+| FOPI | Fire occurrence risk score derived from FWI and leaf area index |
+| NDVI | Vegetation greenness and change between observation periods |
+| FIRMS | Satellite detections during the past 24 hours |
 
-Run from the repository root with the project environment. The large data directory is excluded from Git.
-A fresh checkout needs the source datasets and a state reconstruction before the forecast routes can serve data.
+The [scientific methodology](docs/fire_weather.md) describes input units, sampling, quality controls and limitations. The [Direction Générale de la Météorologie](https://www.meteomadagascar.mg/vigilance/) publishes official vigilance.
 
-```bash
-source venv/bin/activate
-python -m unittest discover -s tests -v
-python run.py
+## Application structure
+
+Flask serves maps and local summaries from a common forecast snapshot. Leaflet displays the raster and vector layers. Python modules handle meteorological processing, vegetation quality screening and scientific validation. The application requires separately provisioned datasets.
+
+## Tests
+
+The regression suite uses Python dependencies listed in `requirements.txt`. Some reference comparisons require local scientific fixtures.
+
+```sh
+python -m unittest discover -s tests
 ```

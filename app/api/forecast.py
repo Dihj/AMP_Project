@@ -161,6 +161,24 @@ def summarize(field, mask, area, key, district, expired):
     return result
 
 
+QUALITY_FIELDS = frozenset("""
+    method aifs_init_time created_at_utc fire_code_init_source fire_state_signature
+    spinup_start state_source prior_init_utc rain_end_utc sampling fopi_quality fopi_method
+    ndvi_quality ndvi_start ndvi_end ndvi_observation_start ndvi_source_periods
+    ndvi_marginal_pct ndvi_older_period_pct lai_source lai_end lai_available_utc
+    lai_reference_max lai_oldest_end reference experimental
+""".split())
+
+
+def public_quality(attrs):
+    """Return scientific provenance without storage paths or internal attributes."""
+    return {
+        key: value.item() if isinstance(value, np.generic) else value
+        for key, value in attrs.items()
+        if key in QUALITY_FIELDS
+    }
+
+
 def summary(ds, lat, lon, geometry):
     mask = selection(ds, lat, lon, geometry)
     # Spherical 0.05 degree cells, include polygon centres only.
@@ -176,7 +194,7 @@ def summary(ds, lat, lon, geometry):
         dates=dates,
         time=dates,
         stale=expired,
-        quality={k: v.item() if isinstance(v, np.generic) else v for k, v in ds.attrs.items()},
+        quality=public_quality(ds.attrs),
         scales=SCALES,
         district=bool(geometry),
         statistics={},
@@ -229,7 +247,9 @@ def summary(ds, lat, lon, geometry):
             flags = ds.lai_sources.values[mask].astype("int32")
             used = int(np.bitwise_or.reduce(flags, initial=0))
             result["lai_periods"] = [
-                item for i, item in enumerate(json.loads(ds.lai_inputs)) if used & (1 << i)
+                {key: item[key] for key in ("source", "end", "available") if key in item}
+                for i, item in enumerate(json.loads(ds.lai_inputs))
+                if used & (1 << i)
             ]
             result["lai_composite_cells"] = int(np.count_nonzero(flags & (flags - 1)))
     if "ndvi_fraction" in ds:
@@ -254,6 +274,8 @@ def summary(ds, lat, lon, geometry):
 @forecast_bp.route("/api/forecast/summary", methods=["POST"])
 def get_forecast_summary():
     data = request.get_json() or {}
+    if not isinstance(data, dict):
+        return jsonify(status="error", error="Requête invalide"), 400
     geometry = data.get("geometry")
     lat = lon = None
     try:

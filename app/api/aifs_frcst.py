@@ -203,7 +203,9 @@ def get_forecast_plot():
         "relative_humidity_2m": ("YlGnBu", "%", "Humidité relative minimale journalière"),
     }
 
-    cmap_name, unit, title_name = display_config.get(var_name, ("coolwarm", "", var_name))
+    if var_name not in display_config:
+        return jsonify(status="error", error="Champ invalide"), 400
+    cmap_name, unit, title_name = display_config[var_name]
 
     try:
         snapshot = get_daily_aifs_dataset()
@@ -276,6 +278,6 @@ def get_forecast_plot():
         return jsonify(status="error", error="Champ ou jour invalide"), 400
     except FileNotFoundError:
         return jsonify(status="error", error="Données indisponibles"), 503
-    except Exception as e:
-        logger.error(f"Failed to generate forecast plot: {e}", exc_info=True)
-        return jsonify({"status": "error", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Raster rendering failed")
+        return jsonify(status="error", error="Erreur de rendu de la carte"), 500

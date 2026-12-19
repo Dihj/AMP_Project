@@ -4,16 +4,48 @@ import argparse
 import logging
 import os
 import shutil
+from pathlib import Path
 
 import pandas as pd
+import xarray as xr
 
 from app.api.aifs_frcst import Archive
 from app.api.fire_indices import compute_fire_indices
 from app.api.ndvi import download_and_save_ndvi
 from app.core.lai import download_modis_lai
-from app.core.products import PRODUCT, ROOT, writer_lock
+from app.core.products import METHOD, PRODUCT, ROOT, STATE, writer_lock
 from app.core.weather import DAY
 from app.scripts.update_fire_state import update_state_for_date
+
+
+def resolve_thresholds(explicit, directory=ROOT):
+    """Discover only compatible production references. Legacy replay requires an explicit path."""
+    if explicit:
+        path = Path(explicit)
+        if not path.is_file():
+            raise FileNotFoundError(f"Configured AMP thresholds missing: {path}")
+        return path
+    path = directory / "thresholds.nc"
+    if not path.exists():
+        logging.warning("Relative FWI disabled: no production reference at %s", path)
+        return None
+    with xr.open_dataset(path) as ref:
+        if ref.attrs.get("method") != METHOD or ref.attrs.get("experimental") != 0:
+            logging.warning("Relative FWI disabled: unverified reference at %s", path)
+            return None
+    return path
+
+
+def check_state_request(start, path=STATE):
+    """Validate the initialization mode before downloading forecasts."""
+    if start is None and not path.is_file():
+        raise ValueError(
+            f"No v2 state at {path}. Check the service data path and permissions. "
+            "For the first run, use python -m app.scripts.update_fire_state --start YYYY-MM-DD "
+            "with a continuous AIFS history, then start the daily refresh."
+        )
+    if start is not None and path.exists():
+        raise ValueError(f"State already exists at {path}. Resume without --start.")
 
 
 def main():
@@ -28,6 +60,8 @@ def main():
     parser.add_argument("--local-lai", action="store_true")
     args = parser.parse_args()
     with writer_lock(ROOT / "refresh"):
+        check_state_request(args.start)
+        thresholds = resolve_thresholds(args.thresholds)
         archive = Archive(args.archive)
         noon, calendar = archive.forecast(args.init)
         first = pd.Timestamp(noon.time.values[0])
@@ -44,7 +78,7 @@ def main():
                 download_and_save_ndvi(noon.attrs["current_init_utc"])
             except Exception:
                 logging.exception("NDVI refresh failed. Checking available composites")
-        compute_fire_indices(persist=True, inputs=(noon, calendar), thresholds=args.thresholds)
+        compute_fire_indices(persist=True, inputs=(noon, calendar), thresholds=thresholds)
         if not args.init:
             # Preserve actual releases for calibration. Never include retrospective runs.
             issued = pd.Timestamp.now("UTC").strftime("%Y%m%dT%H%M%S%fZ")

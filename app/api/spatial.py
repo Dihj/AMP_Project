@@ -1,19 +1,17 @@
-# app/api/spatial.py
-import traceback
-from flask import Blueprint, jsonify, current_app
+from flask import Blueprint, current_app, jsonify
+
 from app.scripts.spatial_calc import get_geojson_from_shapefile
 
-spatial_bp = Blueprint('spatial', __name__, url_prefix='/api/shapefile')
+spatial_bp = Blueprint("spatial", __name__, url_prefix="/api/shapefile")
 
-@spatial_bp.route('/<layer_key>')
+
+@spatial_bp.route("/<layer_key>")
 def serve_shapefile(layer_key):
+    if layer_key not in ("PA", "districtMdg"):
+        return jsonify(error="Couche inconnue"), 400
     try:
-        data_dir = current_app.config.get('DATA_DIR', './data/')
-        geojson = get_geojson_from_shapefile(layer_key, base_dir=data_dir)
-        return jsonify(geojson)
-    except Exception as e:
-        print(f"\n[ERROR] Shapefile '{layer_key}' failed:")
-        traceback.print_exc()
-        return jsonify({'error': str(e)}), 400
-
-    
+        data_dir = current_app.config.get("DATA_DIR", "./data/")
+        return jsonify(get_geojson_from_shapefile(layer_key, base_dir=data_dir))
+    except Exception:
+        current_app.logger.exception("Spatial layer unavailable")
+        return jsonify(error="Couche indisponible"), 503

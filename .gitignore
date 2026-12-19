@@ -1,25 +1,76 @@
-# Environment variables
+# Local configuration and credentials
 .env
 .env.*
+*.env
+.cdsapirc
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+.aws/
+.ssh/
+.gnupg/
+.secrets/
+credentials*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
 
-# Python virtual environment
-venv/
-.venv/
-env/
+# Private infrastructure and local tooling
+/.private/
+deploy/
+deployment/
+systemd/
+*deploy*.sh
+*deploy*.ps1
+*deploy*.py
+*.tfstate*
+*.tfvars
+*.conf.local
+*.service
+*.timer
+*.service.d/
+*.timer.d/
+.nginx/
+.agents/
+.codex/
+.claude/
 
-# Python cache files
-__pycache__/
-*.pyc
-*.pyo
-
-# IDE settings
-.vscode/
-.idea/
-data/
-# Spatial cache / local test data
+# Datasets, local exports and backups
 data/
 *.nc
+*.zarr/
 *.shp
 *.dbf
 *.shx
 *.geojson
+*.sqlite*
+*.log
+*.bak
+*.tar
+*.tar.*
+*.tgz
+*.zip
+*.7z
+*.gz
+*.sha256
+*.swp
+*~
+
+# Python and editor caches
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+.vscode/
+.idea/
+.DS_Store

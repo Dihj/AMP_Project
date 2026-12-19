@@ -1,4 +1,3 @@
-// static/js/modules/fireIndexLayers.js
 import { getMapRight, showMapLoading, hideMapLoading } from './mapManager.js';
 import { formatLegendTitle, formatLegendUnit } from './legendUtils.js';
 
@@ -7,18 +6,14 @@ let rightFireIndexLegendControl = null;
 let fireIndexFetchController = null;
 
 /**
- * Updates the right Leaflet map panel with FWI or FOPI forecast plots
+ * Displays the selected fire index in the right map.
  * @param {L.Map} mapRight - Leaflet map handle for the right container
- * @param {string} indexType - 'fwi' or 'fopi'
- * @param {number} dayNum - Integer day forecast step (0, 1, 2)
+ * @param {string} indexType - 'fwi', 'fopi' or 'relatif'
+ * @param {number} dayNum - Zero-based forecast day
  */
 
 export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 0) {
-  if (!mapRight) return;
-  if (mapRight !== getMapRight()) {
-    console.error('[FireIndexLayer] BLOCKED...');
-    return;
-  }
+  if (!mapRight || mapRight !== getMapRight()) return;
 
   if (fireIndexFetchController) {
     fireIndexFetchController.abort();
@@ -39,8 +34,16 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
       hideMapLoading(mapRight);
 
       if (data.status !== 'success' || !data.imageUrl || !data.bounds) {
-        console.error('Error fetching Fire Index plot:', data.error || 'Invalid payload');
-        return;
+        throw new Error('Invalid fire index response');
+      }
+
+      // Older responses identify the index by title.
+      const prefix = { fwi: 'FWI (', fopi: 'FOPI · FWI', relatif: 'FWI relatif' }[indexType];
+      const matches = data.index == null
+        ? typeof data.stale === 'boolean' && data.title?.startsWith(prefix)
+        : data.index === indexType;
+      if (!matches || data.day_index !== dayNum) {
+        throw new Error('Incompatible fire index response');
       }
 
       clearRightFireIndexLayer(mapRight);
@@ -65,7 +68,13 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
         const warning = L.control({ position: 'bottomright' });
         warning.onAdd = () => {
           const el = L.DomUtil.create('div','map-legend-panel');
-          el.textContent = err.message.includes('503') ? 'Données indisponibles' : 'Erreur de chargement';
+          if (err.message === 'Incompatible fire index response') {
+            el.textContent = 'Version du serveur incompatible · indice masqué';
+          } else if (err.message.includes('503')) {
+            el.textContent = indexType === 'relatif' ? 'FWI relatif indisponible' : 'Données indisponibles';
+          } else {
+            el.textContent = 'Erreur de chargement';
+          }
           return el;
         };
         rightFireIndexLegendControl = warning.addTo(mapRight);
@@ -88,13 +97,11 @@ export function clearRightFireIndexLayer(mapRight) {
     rightFireIndexOverlay = null;
   }
 
-
   if (rightFireIndexLegendControl) {
     try { mapRight.removeControl(rightFireIndexLegendControl); } catch (e) {}
     rightFireIndexLegendControl = null;
   }
 }
-
 
 function createFireIndexLegendControl(data, position = 'bottomright') {
   const legendControl = L.control({ position: position });

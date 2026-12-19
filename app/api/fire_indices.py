@@ -280,6 +280,7 @@ def get_fire_index_plot():
             "title": f"{title} ({real_date})",
             "date": real_date,
             "day_index": day,
+            "index": index_type,
             "fire_code_init_source": getattr(field, "attrs", {}).get("fire_code_init_source", "unknown"),
         }
 
@@ -292,9 +293,6 @@ def get_fire_index_plot():
         logger.info(f"Precomputed fire-index product is unavailable: {e}")
         return jsonify(status="error", error="Indice indisponible"), 503
 
-    except Exception as e:
-        logger.error(
-            f"Failed to load or render {index_type} plot: {e}",
-            exc_info=True,
-        )
-        return jsonify({"status": "error", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Raster rendering failed")
+        return jsonify(status="error", error="Erreur de rendu de la carte"), 500

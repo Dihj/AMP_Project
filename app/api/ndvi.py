@@ -156,6 +156,6 @@ def get_ndvi_plot():
 
     except FileNotFoundError:
         return jsonify(status="error", error="Données indisponibles"), 503
-    except Exception as e:
-        logger.error(f"Failed to generate NDVI plot: {e}", exc_info=True)
-        return jsonify({"status": "error", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Raster rendering failed")
+        return jsonify(status="error", error="Erreur de rendu de la carte"), 500

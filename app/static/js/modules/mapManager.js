@@ -1,5 +1,3 @@
-// static/js/modules/mapManager.js
-
 import { defaultTime } from './config.js';
 import { renderOmbrothermicFireChart } from './chartManager.js';
 import { renderForecastSummaryModal } from './forecastModalManager.js';
@@ -27,29 +25,7 @@ const boundaryGeoData = {
 export function getMapLeft() { return mapLeft; }
 export function getMapRight() { return mapRight; }
 
-function getCartoBasemapKey() {
-  const meta = document.querySelector('meta[name="carto-basemap-key"]');
-  return meta ? meta.content.trim() : '';
-}
-
 function getTileConfig() {
-  const cartoKey = getCartoBasemapKey();
-  if (cartoKey) {
-    const suffix = `{r}.png?key=${encodeURIComponent(cartoKey)}`;
-    return {
-      dark: {
-        url: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}${suffix}`,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        maxZoom: 20
-      },
-      light: {
-        url: `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}${suffix}`,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, &copy; <a href="https://carto.com/attributions">CARTO</a>',
-        maxZoom: 20
-      }
-    };
-  }
-
   return {
     dark: {
       url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -104,13 +80,11 @@ export function initMapsOnce(initialOpacity = 0.75, fireVisible = true) {
   }).addTo(mapRight);
   L.control.zoom({ position: 'topright' }).addTo(mapRight);
 
-  // 1. Pane for Climate Rasters (Sits BELOW admin lines)
   mapLeft.createPane('leftClimatePane');
   mapLeft.getPane('leftClimatePane').style.zIndex = 350;
   mapRight.createPane('rightClimatePane');
   mapRight.getPane('rightClimatePane').style.zIndex = 350;
 
-  // 2. Pane for Administrative Overlay Lines & Labels (Sits ABOVE rasters)
   mapLeft.createPane('adminLinesPane');
   mapLeft.getPane('adminLinesPane').style.zIndex = 640;
   mapLeft.getPane('adminLinesPane').style.pointerEvents = 'none';
@@ -123,14 +97,12 @@ export function initMapsOnce(initialOpacity = 0.75, fireVisible = true) {
   mapRight.createPane('firePane'); 
   mapRight.getPane('firePane').style.zIndex = 660;
 
-  // 3. Pane for Selected Interactive Vector Polygons (Sits ABOVE admin lines)
   mapLeft.createPane('topPolygonPane');
   mapLeft.getPane('topPolygonPane').style.zIndex = 650;
 
   mapRight.createPane('topPolygonPane');
   mapRight.getPane('topPolygonPane').style.zIndex = 650;
 
-  // Load pure visual district boundary lines
   loadDistrictBoundaries();
 
   fireLayerRight = L.layerGroup();
@@ -283,7 +255,6 @@ export function setupMapClickEvents(mapLeft, mapRight) {
       const hitFeature = findIntersectedFeature(e.latlng);
 
       if (currentNav === 'MON') {
-        // --- 1. CLIMATOLOGY (MON) -> SHOW COMBINED CHART DRAWER ---
         if (chartDrawer) chartDrawer.classList.remove('hidden');
 
         if (hitFeature) {
@@ -309,7 +280,6 @@ export function setupMapClickEvents(mapLeft, mapRight) {
         }
 
       } else if (currentNav === 'FOR') {
-        // --- 2. FORECAST (FOR) -> SHOW WIDE MODAL TABLE ---
         showForecast(lat, lon, hitFeature, uiModule.state.selectedTime);
       }
     });
@@ -333,6 +303,10 @@ function showForecast(lat, lon, hitFeature, selectedTime) {
     .then((data) => {
       if (data.status !== 'success') {
         window.alert(data.error || 'Prévision indisponible');
+        return;
+      }
+      if (!data.scales?.fwi || !data.scales?.fopi || !data.statistics?.fwi || !data.statistics?.fopi) {
+        window.alert('Version du serveur incompatible · bulletin indisponible');
         return;
       }
       renderForecastSummaryModal(data, {
@@ -376,16 +350,24 @@ export function loadActiveFires24h() {
         });
 
         const popup = document.createElement('div');
-        popup.innerHTML = `
-          <div style="font-family: sans-serif; font-size: 11px;">
-            <strong style="color: #ef4444;">Détection MODIS (24 h)</strong><br/>
-            <b>Lat/Lon:</b> ${fire.lat}, ${fire.lon}<br/>
-            <b>Acquisition</b> ${fire.acquisition_utc?.slice(0, 16).replace('T', ' ') ?? fire.acq_time} UTC<br/>
-            <b>Température de brillance</b> ${fire.brightness} K<br/>
-            <b>Confiance</b> ${fire.confidence}
-          </div>
-        `;
-        // A detection identifies a point even when protected areas are selected.
+        const info = document.createElement('div');
+        info.style.cssText = 'font-family: sans-serif; font-size: 11px;';
+        const heading = document.createElement('strong');
+        heading.style.color = '#ef4444';
+        heading.textContent = 'Détection MODIS (24 h)';
+        info.append(heading);
+        const acquired = fire.acquisition_utc?.slice(0, 16).replace('T', ' ') ?? fire.acq_time;
+        for (const [label, value] of [
+          ['Lat/Lon', `${fire.lat}, ${fire.lon}`],
+          ['Acquisition', `${acquired} UTC`],
+          ['Température de brillance', `${fire.brightness} K`],
+          ['Confiance', fire.confidence]
+        ]) {
+          const field = document.createElement('b');
+          field.textContent = label;
+          info.append(document.createElement('br'), field, ' ', String(value));
+        }
+        popup.append(info);
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = 'Prévision pour cette maille';
@@ -451,7 +433,6 @@ function findIntersectedFeature(latlng) {
     const leftActive = boundaryLayers[key].left && mapLeft.hasLayer(boundaryLayers[key].left);
     const rightActive = boundaryLayers[key].right && mapRight.hasLayer(boundaryLayers[key].right);
 
-    // If boundary layer is active on EITHER left or right map
     if (geoData && (leftActive || rightActive)) {
       for (const feature of geoData.features) {
         if (isPointInPolygon(latlng, feature)) {
@@ -517,7 +498,6 @@ themeObserver.observe(document.documentElement, {
   attributeFilter: ['class', 'data-theme']
 });
 
-
 /**
  * Displays a loading overlay over the specified map.
  */
@@ -525,14 +505,12 @@ export function showMapLoading(map, message = "Calculating...", color = "#f43f5e
   if (!map) return;
   const container = map.getContainer();
   
-  // If a loader is already present, just update the text and return
   const existingLoader = container.querySelector('.map-loading-overlay');
   if (existingLoader) {
     existingLoader.querySelector('.loading-text').innerText = message;
     return;
   }
 
-  // Inject CSS for the spinner animation if it doesn't exist
   if (!document.getElementById('spinner-keyframes')) {
     const style = document.createElement('style');
     style.id = 'spinner-keyframes';
@@ -543,7 +521,6 @@ export function showMapLoading(map, message = "Calculating...", color = "#f43f5e
   const overlay = document.createElement('div');
   overlay.className = 'map-loading-overlay';
   
-  // Apply inline styles for the blurred overlay
   Object.assign(overlay.style, {
     position: 'absolute',
     top: 0, left: 0, right: 0, bottom: 0,
@@ -559,9 +536,10 @@ export function showMapLoading(map, message = "Calculating...", color = "#f43f5e
 
   overlay.innerHTML = `
     <div style="width: 36px; height: 36px; border: 4px solid rgba(255,255,255,0.2); border-top: 4px solid ${color}; border-radius: 50%; animation: leaflet-spin 1s linear infinite; margin-bottom: 12px;"></div>
-    <div class="loading-text" style="color: #f8fafc; font-family: sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.5px;">${message}</div>
+    <div class="loading-text" style="color: #f8fafc; font-family: sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.5px;"></div>
   `;
 
+  overlay.querySelector('.loading-text').textContent = message;
   container.appendChild(overlay);
 }
 

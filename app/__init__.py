@@ -1,17 +1,7 @@
-# app/__init__.py
-import os
-
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
-os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/numba-cache")
-os.environ.setdefault("XDG_CACHE_HOME", "/tmp")
-
-import traceback
-
-from flask import Flask, jsonify, render_template
+from flask import Flask, render_template
 
 from app.config import Config
 from app.scripts.climate_calc import preload_climate_data
-from app.scripts.spatial_calc import get_geojson_from_shapefile
 
 
 def create_app():
@@ -22,11 +12,9 @@ def create_app():
     def index():
         return render_template("index.html")
 
-    # Preload datasets into RAM
     with app.app_context():
         preload_climate_data(app.config["DATA_DIR"])
 
-    # Import and register Flask Blueprints
     from app.api.aifs_frcst import aifs_bp
     from app.api.climate import climate_bp
     from app.api.fire_indices import fire_indices_bp
@@ -42,19 +30,12 @@ def create_app():
     app.register_blueprint(fire_indices_bp)
     app.register_blueprint(forecast_bp)
 
-    # Register NDVI with prefix so endpoint is GET /api/ndvi/plot
     app.register_blueprint(ndvi_bp, url_prefix="/api/ndvi")
 
-    # Serve GeoJSON from /data/shapefile/
-    @app.route("/api/shapefile/<layer_key>")
-    def serve_shapefile(layer_key):
-        try:
-            data_dir = app.config.get("DATA_DIR", "./data/")
-            geojson = get_geojson_from_shapefile(layer_key, base_dir=data_dir)
-            return jsonify(geojson)
-        except Exception as e:
-            print(f"\n[ERROR] Failed to load shapefile '{layer_key}':")
-            traceback.print_exc()
-            return jsonify({"error": str(e)}), 400
+    @app.after_request
+    def response_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
 
     return app

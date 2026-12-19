@@ -1,5 +1,3 @@
-// static/js/main.js
-
 import { navConfig, defaultTime } from './modules/config.js';
 import { 
   initMapsOnce, 
@@ -11,11 +9,9 @@ import {
 } from './modules/mapManager.js';
 import { state, renderUI, makeElementDraggable } from './modules/uiManager.js';
 
-// Global / Exported Theme Function (call this whenever you load/render Plotly charts)
 export function updatePlotlyTheme(theme = localStorage.getItem("theme") || "dark") {
   const chartTarget = document.getElementById("chart-plotly-target");
   
-  // Safely check if Plotly chart instance actually exists and is loaded
   if (!chartTarget || !window.Plotly || !chartTarget.classList.contains('js-plotly-plot')) {
     return;
   }
@@ -37,10 +33,8 @@ export function updatePlotlyTheme(theme = localStorage.getItem("theme") || "dark
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Draggable Setup
   makeElementDraggable('#chart-container', '.chart-modal-header');
 
-  // 2. DOM Handles
   const navBtns = document.querySelectorAll('.nav-btn');
   const closeDrawerBtn = document.getElementById('close-drawer');
   const drawerToggleBtn = document.getElementById('drawer-toggle-btn');
@@ -50,7 +44,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const themeToggleBtn = document.getElementById("theme-toggle");
   const themeIcon = document.getElementById("theme-icon");
 
-  // 3. Theme Toggle Setup
   const savedTheme = localStorage.getItem("theme");
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   let currentTheme = savedTheme || (prefersDark ? "dark" : "light");
@@ -67,11 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     localStorage.setItem("theme", theme);
     
-    // Safely attempt Plotly theme update
     updatePlotlyTheme(theme);
   }
 
-  // Apply saved/default theme on boot
   applyTheme(currentTheme);
 
   if (themeToggleBtn) {
@@ -81,7 +72,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 4. Navigation Button Click Listeners (MON, FOR, About)
   navBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       navBtns.forEach(b => b.classList.remove('active'));
@@ -92,10 +82,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (targetNav !== 'About') {
         state.currentNav = targetNav;
 
-        // Reset selected time for target tab
         state.selectedTime = defaultTime(targetNav);
 
-        // Safely set icon state based on available structure
         if (state.currentNav === 'MON') {
           state.selectedIcon = navConfig['MON'].icons[0].name;
         } else if (state.currentNav === 'FOR') {
@@ -111,7 +99,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // 5. Close Drawer Button Listener
   if (closeDrawerBtn) {
     closeDrawerBtn.addEventListener('click', () => {
       state.drawerOpen = false;
@@ -128,7 +115,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 6. Opacity Slider Listener
   if (opacitySlider) {
     opacitySlider.addEventListener('input', (e) => {
       const val = e.target.value;
@@ -138,7 +124,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 7. Toggle Fire Button Listener
   if (toggleFireBtn) {
     toggleFireBtn.addEventListener('click', () => {
       state.fireVisible = !state.fireVisible;
@@ -151,7 +136,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 8. Boundary Layer Checkbox Listeners
   document.querySelectorAll('.layer-checkbox').forEach(chk => {
     chk.addEventListener('change', (e) => {
       const layerKey = e.target.dataset.layer;
@@ -160,9 +144,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // ==========================================
-  // BOOT SEQUENCE
-  // ==========================================
   initMapsOnce(state.currentOpacity, state.fireVisible);
   document.querySelectorAll('.layer-checkbox:checked').forEach(chk => {
     toggleBoundaryLayer(chk.dataset.layer, true);

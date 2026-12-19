@@ -1,4 +1,4 @@
-// static/js/modules/forecastModalManager.js
+import { escapeText } from './legendUtils.js';
 
 let modalContainer = null;
 let isDragging = false;
@@ -100,7 +100,7 @@ function renderDay(data, day) {
   if (data.statistics.relatif) {
     const parts = data.statistics.relatif[day].categories.filter(c => c.km2 > 0).map(c =>
       data.scales.relatif.labels[c.level] + (data.district ? ' (' + display(c.pct, 1) + ' %)' : ''));
-    if (parts.length) details.push('FWI relatif · ' + data.quality.reference + ' · ' + parts.join(' · '));
+    if (parts.length) details.push('FWI relatif · ' + escapeText(data.quality.reference) + ' · ' + parts.join(' · '));
   }
   const panel = document.getElementById('fire-details');
   panel.hidden = !details.length;
@@ -475,7 +475,7 @@ export function renderForecastSummaryModal(data, meta = {}) {
     const ends = [...new Set(periods.map(p => p.end))].sort();
     const source = periods.length === 1 ? periods[0].source : data.quality.lai_source;
     const period = ends.length > 1 ? `du ${ends[0]} au ${ends.at(-1)}` : (ends[0] || data.quality.lai_end);
-    vegetation.push(`${source} · ${ends.length > 1 ? 'fins de période' : 'fin de période'} ${period}`);
+    vegetation.push(`${escapeText(source)} · ${ends.length > 1 ? 'fins de période' : 'fin de période'} ${escapeText(period)}`);
     if (data.lai_composite_cells) {
       vegetation.push(data.district ? `${data.lai_composite_cells} maille(s) avec plusieurs composites LAI` : 'LAI issu de plusieurs composites');
     }
@@ -483,7 +483,7 @@ export function renderForecastSummaryModal(data, meta = {}) {
   if (Number.isFinite(data.lai_coverage_pct)) vegetation.push(`Couverture LAI · ${display(data.lai_coverage_pct,1)} %`);
   if (Number.isFinite(data.ndvi_trend)) {
     const trend = data.ndvi_trend > 0 ? 'en hausse' : data.ndvi_trend < 0 ? 'en baisse' : 'stable';
-    vegetation.push(`NDVI ${trend} (${display(data.ndvi_trend, 4)}) · ${data.quality.ndvi_end}`);
+    vegetation.push(`NDVI ${trend} (${display(data.ndvi_trend, 4)}) · ${escapeText(data.quality.ndvi_end)}`);
   }
   if (Number.isFinite(data.ndvi_coverage_pct)) vegetation.push(`Couverture NDVI · ${display(data.ndvi_coverage_pct,1)} %`);
   modal.innerHTML = `
@@ -495,7 +495,7 @@ export function renderForecastSummaryModal(data, meta = {}) {
       </div>
     </div>
     <b id="forecast-location"></b> ${data.district ? ' · moyennes de zone' : ''}<br>
-    AIFS · initialisation ${data.quality.aifs_init_time} UTC · état du ${data.quality.fire_state_signature}
+    AIFS · initialisation ${escapeText(data.quality.aifs_init_time)} UTC · état du ${escapeText(data.quality.fire_state_signature)}
     <div class="day-tabs">${data.dates.map((date,i) => `<button class="day-tab-btn" data-day="${i}">${date}</button>`).join('')}</div>
     <div class="gauges-wrapper"><div id="fwi-gauge-container"></div><div id="fopi-gauge-container"></div></div>
     <div class="advisory-section" id="fire-details"></div>

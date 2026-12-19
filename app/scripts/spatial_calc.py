@@ -1,4 +1,5 @@
 # app/scripts/spatial_calc.py
+import logging
 import os
 import geopandas as gpd
 from shapely.validation import make_valid
@@ -25,9 +26,8 @@ def get_geojson_from_shapefile(layer_key, base_dir='./data'):
             gdf = gdf.set_crs(epsg=4326)
         elif gdf.crs.to_epsg() != 4326:
             gdf = gdf.to_crs(epsg=4326)
-    except Exception as e: 
-        print(f'[{layer_key}] Warinig during CRS transfromation: {e}')
+    except Exception:
+        logging.exception("Coordinate transformation failed for %s", layer_key)
         gdf = gdf.set_crs(epsg=4326, allow_override=True)
 
     return gdf.__geo_interface__
-
