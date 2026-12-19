@@ -1,0 +1,14 @@
+[Unit]
+Description=AMP CDS Sentinel-3 LAI refresh
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/var/www/myapp/AMP_Project
+Environment=NUMBA_CACHE_DIR=/tmp/numba-cache
+Environment=MPLCONFIGDIR=/tmp/matplotlib
+Environment=XDG_CACHE_HOME=/tmp
+ExecStart=/var/www/myapp/AMP_Project/venv/bin/python -m app.scripts.prepare_lai

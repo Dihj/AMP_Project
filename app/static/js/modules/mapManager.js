@@ -1,5 +1,6 @@
 // static/js/modules/mapManager.js
 
+import { defaultTime } from './config.js';
 import { renderOmbrothermicFireChart } from './chartManager.js';
 import { renderForecastSummaryModal } from './forecastModalManager.js';
 import { updateLeftClimateLayer, clearLeftClimateLayer } from './climateLayers.js';
@@ -12,6 +13,7 @@ let fireLayerRight = null;
 let adminLinesLeft = null;
 let adminLinesRight = null; 
 
+const pendingBoundaries = new Map();
 const boundaryLayers = {
   districtMdg: { left: null, right: null },
   PA: { left: null, right: null }
@@ -119,7 +121,7 @@ export function initMapsOnce(initialOpacity = 0.75, fireVisible = true) {
 
   // Pane for active fires
   mapRight.createPane('firePane'); 
-  mapRight.getPane('firePane').style.zIndex = 620; 
+  mapRight.getPane('firePane').style.zIndex = 660;
 
   // 3. Pane for Selected Interactive Vector Polygons (Sits ABOVE admin lines)
   mapLeft.createPane('topPolygonPane');
@@ -134,6 +136,7 @@ export function initMapsOnce(initialOpacity = 0.75, fireVisible = true) {
   fireLayerRight = L.layerGroup();
   if (fireVisible) fireLayerRight.addTo(mapRight);
   loadActiveFires24h();
+  window.setInterval(loadActiveFires24h, 900000);
 
   if (typeof mapLeft.sync === 'function') {
     mapLeft.sync(mapRight, { syncCursor: true });
@@ -141,12 +144,11 @@ export function initMapsOnce(initialOpacity = 0.75, fireVisible = true) {
   }
 
   setupMapClickEvents(mapLeft, mapRight);
-  updateRasterLayer('rr', 'Jan');
 }
 
 export function setAdminLinesOpacity(opacity) {
-  if (adminLinesLeft) adminLinesLeft.setOpacity(opacity);
-  if (adminLinesRight) adminLinesRight.setOpacity(opacity);
+  if (adminLinesLeft) adminLinesLeft.setStyle({ opacity });
+  if (adminLinesRight) adminLinesRight.setStyle({ opacity });
 }
 
 export function toggleAdminLines(visible) {
@@ -160,7 +162,7 @@ export function toggleAdminLines(visible) {
   }
 }
 
-export function updateRasterLayer(parameter = 'Rain', timeStep = 'Jan', fixedScale = false) {
+export function updateRasterLayer(parameter = 'Rain', timeStep = defaultTime('MON'), fixedScale = false) {
   if (!mapLeft) return;
   const paramMap = { 'rr': 'Rain', 'tmean': 'Temp', 'fire': 'Fire' };
   const param = paramMap[parameter] || parameter;
@@ -193,6 +195,8 @@ export function toggleBoundaryLayer(selectedKey, isChecked) {
   if (!mapLeft || !mapRight) return;
 
   if (!isChecked) {
+    pendingBoundaries.get(selectedKey)?.abort();
+    pendingBoundaries.delete(selectedKey);
     if (boundaryLayers[selectedKey].left && mapLeft.hasLayer(boundaryLayers[selectedKey].left)) {
       mapLeft.removeLayer(boundaryLayers[selectedKey].left);
     }
@@ -208,12 +212,16 @@ export function toggleBoundaryLayer(selectedKey, isChecked) {
     return;
   }
 
-  fetch(`/api/shapefile/${selectedKey}`)
+  if (pendingBoundaries.has(selectedKey)) return;
+  const controller = new AbortController();
+  pendingBoundaries.set(selectedKey, controller);
+  fetch(`/api/shapefile/${selectedKey}`, { signal: controller.signal })
     .then(res => {
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
       return res.json();
     })
     .then(geoJsonData => {
+      if (controller.signal.aborted) return;
       boundaryGeoData[selectedKey] = geoJsonData;
 
       const layerStyle = (selectedKey === 'PA')
@@ -238,7 +246,15 @@ export function toggleBoundaryLayer(selectedKey, isChecked) {
       leftLayer.addTo(mapLeft);
       rightLayer.addTo(mapRight);
     })
-    .catch(err => console.error(`Error loading boundary ${selectedKey}:`, err));
+    .catch(err => {
+      if (controller.signal.aborted) return;
+      const input = document.querySelector(`.layer-checkbox[data-layer="${selectedKey}"]`);
+      if (input) input.checked = false;
+      console.error(`Error loading boundary ${selectedKey}:`, err);
+    })
+    .finally(() => {
+      if (pendingBoundaries.get(selectedKey) === controller) pendingBoundaries.delete(selectedKey);
+    });
 }
 
 function getFeatureName(props) {
@@ -294,28 +310,7 @@ export function setupMapClickEvents(mapLeft, mapRight) {
 
       } else if (currentNav === 'FOR') {
         // --- 2. FORECAST (FOR) -> SHOW WIDE MODAL TABLE ---
-        const payload = hitFeature
-          ? { geometry: hitFeature.geometry, name: hitFeature.name }
-          : { lat: lat, lon: lon };
-
-        fetch('/api/forecast/summary', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.status !== 'success') {
-              console.error('Forecast summary error:', data.error);
-              return;
-            }
-            renderForecastSummaryModal(data, {
-              lat: lat,
-              lon: lon,
-              name: hitFeature ? hitFeature.name : data.name
-            });
-          })
-          .catch((err) => console.error('Error fetching forecast summary:', err));
+        showForecast(lat, lon, hitFeature, uiModule.state.selectedTime);
       }
     });
   };
@@ -324,16 +319,50 @@ export function setupMapClickEvents(mapLeft, mapRight) {
   mapRight.on('click', handleMapClick);
 }
 
+function showForecast(lat, lon, hitFeature, selectedTime) {
+  const payload = hitFeature
+    ? { geometry: hitFeature.geometry, name: hitFeature.name }
+    : { lat: lat, lon: lon };
+
+  fetch('/api/forecast/summary', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+    .then((res) => res.json())
+    .then((data) => {
+      if (data.status !== 'success') {
+        window.alert(data.error || 'Prévision indisponible');
+        return;
+      }
+      renderForecastSummaryModal(data, {
+        day: Number(String(selectedTime).match(/\d+/)?.[0] ?? 0),
+        lat: lat,
+        lon: lon,
+        name: hitFeature ? hitFeature.name : data.name
+      });
+    })
+    .catch(() => window.alert('Erreur de chargement des prévisions'));
+}
+
 export function loadActiveFires24h() {
   if (!fireLayerRight) return;
+  const status = document.getElementById('firms-status');
 
   fetch('/api/active-fires-24h')
     .then(res => res.json())
     .then(data => {
-      if (!data.fires || !Array.isArray(data.fires)) return;
+      if (!Array.isArray(data.fires)) {
+        fireLayerRight.clearLayers();
+        throw new Error('FIRMS indisponible');
+      }
 
       fireLayerRight.clearLayers();
 
+      if (status) {
+        status.textContent = ' · ' + data.fires.length + ' détection(s)';
+        status.title = 'FIRMS · actualisé le ' + data.fetched_utc;
+      }
       data.fires.forEach(fire => {
         const marker = L.circleMarker([fire.lat, fire.lon], {
           radius: 5,
@@ -342,23 +371,41 @@ export function loadActiveFires24h() {
           weight: 1.5,
           opacity: 1,
           fillOpacity: 0.8,
+          bubblingMouseEvents: false,
           pane: 'firePane'
         });
 
-        marker.bindPopup(`
+        const popup = document.createElement('div');
+        popup.innerHTML = `
           <div style="font-family: sans-serif; font-size: 11px;">
-            <strong style="color: #ef4444;">Active Fire (MODIS 24h)</strong><br/>
+            <strong style="color: #ef4444;">Détection MODIS (24 h)</strong><br/>
             <b>Lat/Lon:</b> ${fire.lat}, ${fire.lon}<br/>
-            <b>Date/Time:</b> ${fire.acq_time} UTC<br/>
-            <b>Brightness:</b> ${fire.brightness} K<br/>
-            <b>Confidence:</b> ${fire.confidence}
+            <b>Acquisition</b> ${fire.acquisition_utc?.slice(0, 16).replace('T', ' ') ?? fire.acq_time} UTC<br/>
+            <b>Température de brillance</b> ${fire.brightness} K<br/>
+            <b>Confiance</b> ${fire.confidence}
           </div>
-        `);
-
+        `;
+        // A detection identifies a point even when protected areas are selected.
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Prévision pour cette maille';
+        button.onclick = async () => {
+          const { state } = await import('./uiManager.js');
+          marker.closePopup();
+          showForecast(fire.lat, fire.lon, null, state.currentNav === 'FOR' ? state.selectedTime : 'Jour 0');
+        };
+        popup.appendChild(button);
+        marker.bindPopup(popup);
         marker.addTo(fireLayerRight);
       });
     })
-    .catch(err => console.error("Error loading active fires:", err));
+    .catch(() => {
+      fireLayerRight.clearLayers();
+      if (status) {
+        status.textContent = ' · FIRMS indisponible';
+        status.title = '';
+      }
+    });
 }
 
 /**
@@ -378,24 +425,18 @@ function isPointInPolygon(latlng, feature) {
     polygonRings = geom.coordinates;
   }
 
-  for (const poly of polygonRings) {
-    const outerRing = poly[0];
+  function inRing(ring) {
     let inside = false;
-
-    for (let i = 0, j = outerRing.length - 1; i < outerRing.length; j = i++) {
-      const xi = outerRing[i][0], yi = outerRing[i][1];
-      const xj = outerRing[j][0], yj = outerRing[j][1];
-
-      const intersect = ((yi > lat) !== (yj > lat)) &&
-        (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi);
-
-      if (intersect) inside = !inside;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) {
+        inside = !inside;
+      }
     }
-
-    if (inside) return true;
+    return inside;
   }
-
-  return false;
+  return polygonRings.some(poly => poly.length && inRing(poly[0]) && !poly.slice(1).some(inRing));
 }
 
 /**
@@ -454,12 +495,8 @@ function loadDistrictBoundaries() {
         interactive: false
       }).addTo(mapRight);
 
-      if (leftGeoJson.getElement()) {
-        leftGeoJson.getElement().style.pointerEvents = 'none';
-      }
-      if (rightGeoJson.getElement()) {
-        rightGeoJson.getElement().style.pointerEvents = 'none';
-      }
+      adminLinesLeft = leftGeoJson;
+      adminLinesRight = rightGeoJson;
     })
     .catch(err => {
       console.error("Failed to load district shapefile boundaries:", err);

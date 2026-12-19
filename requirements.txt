@@ -10,7 +10,8 @@ xarray
 dask
 netCDF4
 cftime
-xclim
+xclim==1.0.1
+scikit-learn
 zarr
 icechunk
 geopandas
@@ -24,3 +25,4 @@ planetary-computer
 pystac-client
 tzdata
 gunicorn
+cdsapi>=0.7.7

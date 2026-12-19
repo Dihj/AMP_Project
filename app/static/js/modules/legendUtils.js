@@ -18,10 +18,12 @@ export function formatLegendTitle(data, fallbackTitle = 'Légende') {
   const translations = {
     'Vegetation Index (MODIS 16-Day)': 'Indice de végétation (MODIS 16 jours)',
     FWI: 'Indice météo-feu (FWI)',
-    FOPI: 'Indice de probabilité de feu (FOPI)',
+    FOPI: 'FOPI · FWI et indice foliaire',
   };
 
-  return `${translations[titleWithoutDate] || titleWithoutDate}${dateSuffix}`;
+  const status = data.stale ? 'PÉRIMÉ · ' : '';
+  const quality = data.quality === 'legacy_unverified' ? ' · qualité NDVI non vérifiée' : '';
+  return `${status}${translations[titleWithoutDate] || titleWithoutDate}${dateSuffix}${quality}`;
 }
 
 export function formatLegendUnit(unit) {

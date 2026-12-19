@@ -1,5 +1,7 @@
 # app/scripts/climate_calc.py
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import io
 import threading
 import numpy as np
@@ -53,8 +55,17 @@ def preload_climate_data(base_dir='./data'):
                 except Exception as e:
                     print(f"[Climate Calc] Error preloading {param}: {e}")
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def current_month(instant=None):
+    zone = ZoneInfo("Indian/Antananarivo")
+    local = datetime.now(zone) if instant is None else instant.astimezone(zone)
+    return MONTHS[local.month - 1]
+
+
 # 3. RASTER PNG GENERATOR
-def generate_climate_png(parameter='Rain', time_step='Jan', fixed_scale=False, base_dir='./data'):
+def generate_climate_png(parameter='Rain', time_step=None, fixed_scale=False, base_dir='./data'):
     colormaps = {
         'Rain': (cmap_precip, 'mm'),
         'Temp': (cmap_temp, '°C'),
@@ -78,8 +89,7 @@ def generate_climate_png(parameter='Rain', time_step='Jan', fixed_scale=False, b
     lons = cached['lons']
     data_all = cached['data']
 
-    month_list = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    month_idx = month_list.index(time_step) if time_step in month_list else 0
+    month_idx = MONTHS.index(time_step or current_month())
 
     data_slice = data_all[month_idx, :, :]
 
