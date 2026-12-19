@@ -3,7 +3,6 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="carto-basemap-key" content="{{ config.get('CARTO_BASEMAP_KEY', '') }}">
   <title> Feux Meteo </title>
   
   <!-- FontAwesome Icons & Leaflet CSS -->
@@ -137,12 +136,9 @@
           <div class="about-hero">
             <h2>À propos de Feux Météo</h2>
             <p>
-              Feux Météo est une application de suivi météo et feu pour Madagascar.
-              Elle aide à comparer la climatologie, les prévisions des prochains jours
-              et les zones où le risque de feu demande plus d'attention. Elle a été conçue pour les
-              personnes responsables ou gestionnaires des activités liées à la lutte contre les feux à Madagascar,
-              dans les aires protégées ou au sein des comités feux des districts.
-
+              Feux Météo présente les conditions météorologiques et les détections de feux à Madagascar.
+              Les gestionnaires des aires protégées et les comités de district peuvent comparer
+              les prévisions aux conditions habituelles de chaque zone.
             </p>
           </div>
 
@@ -150,21 +146,21 @@
             <article class="about-panel">
               <h3>Ce que permet la plateforme</h3>
               <ul>
-                <li>Visualiser les précipitations, les températures et la climatologie des feux basée sur l'historique des feux.</li>
+                <li>Consulter les moyennes mensuelles des précipitations, des températures et des détections de feux.</li>
                 <li>Suivre les prévisions météo sur plusieurs jours.</li>
                 <li>Afficher les indices FWI et FOPI sur la carte.</li>
-                <li>Le plus important, cliquer sur un point ou une zone pour obtenir un résumé local avec les conseils y afférents.</li>
+                <li>Consulter le bulletin local d’une maille, d’un district ou d’une aire protégée.</li>
               </ul>
             </article>
 
             <article class="about-panel">
               <h3>Sources de données</h3>
               <ul>
-                <li>Prévisions météo : pour le moment, AIFS de l'ECMWF.</li>
-                <li>Surface foliaire · Terra MODIS à 500 m ou Sentinel-3 à 300 m via Copernicus CDS.</li>
+                <li>Prévisions météo · AIFS de l’ECMWF.</li>
+                <li>Surface foliaire · MODIS à 500 m ou Sentinel-3 à 300 m via Copernicus CDS.</li>
                 <li>Verdure · MODIS NDVI, produit 16 jours à 250 m.</li>
-                <li>Feux actifs : NASA FIRMS, détections MODIS.</li>
-                <li>Climatologie : ENACTSv4 Madagascar.</li>
+                <li>Feux actifs · détections MODIS de la NASA (FIRMS).</li>
+                <li>Climatologie · ENACTSv4 Madagascar.</li>
                 <li>Limites administratives et aires protégées.</li>
               </ul>
             </article>

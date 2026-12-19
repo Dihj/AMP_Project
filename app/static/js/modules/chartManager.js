@@ -13,7 +13,7 @@ function downloadChartAsPNG(titleText) {
   }
 
   if (typeof html2canvas === 'undefined') {
-    alert('html2canvas library is missing. Ensure it is included in your base HTML script tags.');
+    alert('Export du graphique indisponible.');
     if (downloadBtn) {
       downloadBtn.innerHTML = originalBtnContent;
       downloadBtn.disabled = false;

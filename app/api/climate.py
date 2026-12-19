@@ -33,7 +33,9 @@ def get_climate_raster():
         'fire': 'Fire',
         'Fire': 'Fire'
     }
-    param = param_map.get(raw_param, raw_param)
+    if raw_param not in param_map:
+        return jsonify(status="error", error="Paramètre invalide"), 400
+    param = param_map[raw_param]
 
     try:
         data_dir = current_app.config.get('DATA_DIR', './data/')
@@ -57,9 +59,9 @@ def get_climate_raster():
             'title': f"{param} Climatology ({time_step})",
             'scaleMode': scale_mode
         })
-    except Exception as e:
-        print(f"[ERROR] Climate raster rendering failed for param='{param}': {e}")
-        return jsonify({'status': 'error', 'error': str(e)}), 500
+    except Exception:
+        current_app.logger.exception("Climate raster rendering failed")
+        return jsonify(status="error", error="Erreur de rendu de la carte"), 500
 
 
 @climate_bp.route('/timeseries', methods=['POST', 'GET'])
@@ -76,6 +78,8 @@ def get_climate_timeseries():
     months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
     req_data = request.get_json(silent=True) or {}
+    if not isinstance(req_data, dict):
+        return jsonify(error="Requête invalide"), 400
     geometry = req_data.get('geometry')
     location_name = req_data.get('name')
 
@@ -145,9 +149,9 @@ def get_climate_timeseries():
                 'fire': fire_vals
             })
 
-        except Exception as e:
-            print(f"[ERROR] Polygon timeseries extraction failed: {e}")
-            return jsonify({'error': str(e)}), 500
+        except Exception:
+            current_app.logger.exception("Polygon time series extraction failed")
+            return jsonify(error="Erreur de calcul de la série temporelle"), 500
 
     try:
         lat = float(request.args.get('lat'))

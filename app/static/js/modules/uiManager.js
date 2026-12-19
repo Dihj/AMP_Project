@@ -1,5 +1,3 @@
-// static/js/modules/uiManager.js
-
 import { navConfig, defaultTime } from './config.js';
 import { triggerResize, getMapLeft, getMapRight } from './mapManager.js';
 import { 
@@ -53,7 +51,6 @@ export function renderUI() {
   const mapLeft = getMapLeft();
   const mapRight = getMapRight();
 
-  // Clear chart if leaving MON mode
   if (state.currentNav !== 'MON' && chartDrawer) {
     chartDrawer.classList.add('hidden'); 
     const chartTarget = document.getElementById('chart-plotly-target'); 
@@ -62,7 +59,6 @@ export function renderUI() {
     }
   }
 
-  // 1. Handle About Tab
   if (state.currentNav === 'About') {
     if (sidebar) sidebar.classList.add('hidden');
     if (textDrawer) textDrawer.classList.add('hidden');
@@ -77,7 +73,6 @@ export function renderUI() {
     return;
   }
 
-  // 2. Handle MON / FOR Tabs UI setup
   if (sidebar) sidebar.classList.remove('hidden');
   if (textDrawer) textDrawer.classList.toggle('hidden', !state.drawerOpen);
   if (drawerToggleBtn) drawerToggleBtn.classList.toggle('hidden', state.drawerOpen);
@@ -86,7 +81,6 @@ export function renderUI() {
 
   const config = navConfig[state.currentNav];
 
-  // Validate selected time
   if (!config.timeData.includes(state.selectedTime)) {
     state.selectedTime = defaultTime(state.currentNav);
   }
@@ -98,7 +92,6 @@ export function renderUI() {
     drawerTitle.innerText = `Contrôle des couches - ${activeLabel}`;
   }
 
-  // Render Sidebar Icons dynamically depending on tab structure
   if (iconBar) {
     iconBar.innerHTML = '';
 
@@ -119,7 +112,6 @@ export function renderUI() {
       });
 
     } else if (state.currentNav === 'FOR') {
-      // Group 1: Left Map Weather & NDVI
       const leftLabel = document.createElement('div');
       leftLabel.className = 'sidebar-section-title';
       leftLabel.innerText = 'CARTE DE GAUCHE';
@@ -140,12 +132,10 @@ export function renderUI() {
         iconBar.appendChild(iconBtn);
       });
 
-      // Divider
       const hr = document.createElement('hr');
       hr.className = 'sidebar-divider';
       iconBar.appendChild(hr);
 
-      // Group 2: Right Map Fire Risk Indices
       const rightLabel = document.createElement('div');
       rightLabel.className = 'sidebar-section-title';
       rightLabel.innerText = 'CARTE DE DROITE';
@@ -168,7 +158,6 @@ export function renderUI() {
     }
   }
 
-  // Render Time/Pill Selection Bar
   if (timeBarLabel) {
     timeBarLabel.innerText = config.timeType === 'months' ? 'Selection Mois:' : 'Selection Jours:';
   }
@@ -189,9 +178,7 @@ export function renderUI() {
     });
   }
 
-  // 3. Dual-Panel Layer Rendering Logic
   if (state.currentNav === 'MON') {
-    // Clear forecast layers when in MON mode
     clearLeftForecastLayer(mapLeft);
     clearRightFireIndexLayer(mapRight);
 
@@ -200,14 +187,11 @@ export function renderUI() {
     updateRightClimateLayer(mapRight, 'Fire', state.selectedTime, state.fixedScale);
 
   } else if (state.currentNav === 'FOR') {
-    // Clear climate layers when in FOR mode
     clearLeftClimateLayer(mapLeft);
     clearRightClimateLayer(mapRight);
 
     const dayNum = getForecastDayNumber(state.selectedTime);
 
-    // --- LEFT MAP (Weather Forecast / NDVI) ---
-    // Pass 'NDVI' directly to updateLeftForecastLayer so it handles both overlay and legend
     if (state.leftForecastIcon === 'NDVI') {
       updateLeftForecastLayer(mapLeft, 'NDVI', dayNum);
     } else {
@@ -216,7 +200,6 @@ export function renderUI() {
       updateLeftForecastLayer(mapLeft, fcstKey, dayNum);
     }
 
-    // --- RIGHT MAP (Fire Risk Index: FWI / FOPI) ---
     const fireKey = config.rightIcons.find(item => item.name === state.rightForecastIcon)?.key ?? 'fwi';
     updateRightFireIndexLayer(mapRight, fireKey, dayNum);
   }

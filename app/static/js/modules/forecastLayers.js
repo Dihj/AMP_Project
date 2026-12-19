@@ -1,5 +1,4 @@
-// static/js/modules/forecastLayers.js
-import { getMapLeft, getMapRight, showMapLoading, hideMapLoading } from './mapManager.js';
+import { getMapLeft, showMapLoading, hideMapLoading } from './mapManager.js';
 import { formatLegendTitle, formatLegendUnit } from './legendUtils.js';
 
 let leftForecastOverlay = null;
@@ -20,36 +19,14 @@ export function clearLeftForecastLayer(mapLeft) {
     leftForecastOverlay = null;
   }
 
-
   if (leftForecastLegendControl) {
     try { mapLeft.removeControl(leftForecastLegendControl); } catch (e) {}
     leftForecastLegendControl = null;
   }
 }
 
-
-export function clearRightForecastLayer(mapRight) {
-  console.warn(
-    '[ForecastLayer] clearRightForecastLayer() called, but the right map ' +
-    'never hosts a weather overlay by design - this is a no-op. If you ' +
-    'expected this to do something, the caller should be using ' +
-    'fireIndexLayers.js instead.'
-  );
-}
-
 export function updateLeftForecastLayer(mapLeft, parameter = 'temp', day = 0) {
-  if (!mapLeft) return;
-
-  if (mapLeft !== getMapLeft()) {
-    console.error(
-      '[ForecastLayer] BLOCKED: updateLeftForecastLayer() was called with a ' +
-      'map instance that is not the registered LEFT map. Weather/NDVI must ' +
-      'only render on the left map - refusing to render.'
-    );
-    return;
-  }
-
-  console.log('[ForecastLayer:LEFT] called with parameter=', parameter, 'day=', day);
+  if (!mapLeft || mapLeft !== getMapLeft()) return;
 
   if (leftForecastFetchController) {
     leftForecastFetchController.abort();
@@ -73,10 +50,8 @@ export function updateLeftForecastLayer(mapLeft, parameter = 'temp', day = 0) {
     const param = paramMap[parameter] || parameter;
     url = `/api/forecast/plot?variable=${param}&day=${day}`;
   }
-  console.log('[ForecastLayer:LEFT] fetching URL:', url);
 
-  showMapLoading(mapLeft, 'Loading...', '#38bdf8');
-
+  showMapLoading(mapLeft, 'Chargement…', '#38bdf8');
 
   fetch(url, { signal: leftForecastFetchController.signal })
     .then(res => {
@@ -85,33 +60,23 @@ export function updateLeftForecastLayer(mapLeft, parameter = 'temp', day = 0) {
     })
     .then(data => {
       hideMapLoading(mapLeft);
-      if (data.status && data.status !== 'success') {
-        console.error(`[Forecast Layer] Backend error for ${url}:`, data.error || data);
-        return;
+      if ((data.status && data.status !== 'success') || !data.imageUrl || !data.bounds) {
+        throw new Error('Réponse cartographique invalide');
       }
-      if (!data.imageUrl || !data.bounds) {
-        console.warn(`[Forecast Layer] Response missing imageUrl/bounds for ${url}:`, data);
-        return;
-      }
-      console.log('[ForecastLayer:LEFT] SUCCESS for', url, '- bounds=', data.bounds, 'imageUrl length=', data.imageUrl.length, 'legend=', data.legend);
 
       import('./uiManager.js').then(uiModule => {
-        console.log('[ForecastLayer:LEFT] currentNav=', uiModule.state.currentNav);
         if (uiModule.state.currentNav !== 'FOR') {
-          console.log('[ForecastLayer:LEFT] SKIPPING render - currentNav is not FOR');
           clearLeftForecastLayer(mapLeft);
           return;
         }
 
         clearLeftForecastLayer(mapLeft);
 
-        // Ensure left raster pane exists
         if (!mapLeft.getPane('leftClimatePane')) {
           mapLeft.createPane('leftClimatePane');
           mapLeft.getPane('leftClimatePane').style.zIndex = 350;
         }
 
-        // Render overlay in background pane (z-index: 350)
         leftForecastOverlay = L.imageOverlay(data.imageUrl, data.bounds, {
           opacity: 0.8,
           interactive: false,
@@ -119,7 +84,6 @@ export function updateLeftForecastLayer(mapLeft, parameter = 'temp', day = 0) {
           className: 'amp-raster-overlay'
         });
         leftForecastOverlay.addTo(mapLeft);
-        console.log('[ForecastLayer:LEFT] overlay added to map for', url);
 
         if (data.legend && Array.isArray(data.legend) && data.legend.length > 0) {
           leftForecastLegendControl = createForecastLegendControl(data, 'bottomleft');
@@ -141,17 +105,6 @@ export function updateLeftForecastLayer(mapLeft, parameter = 'temp', day = 0) {
         console.error("Left map forecast update error:", err);
       }
     });
-}
-
-
-export function updateRightForecastLayer(mapRight, parameter = 'temp', day = 0) {
-  console.error(
-    `[ForecastLayer] BLOCKED: updateRightForecastLayer(parameter=${parameter}, day=${day}) ` +
-    'was called, but the right map is reserved exclusively for fire indices ' +
-    '(FWI/FOPI). Weather/NDVI parameters belong on the LEFT map only - use ' +
-    'updateLeftForecastLayer() there, and updateRightFireIndexLayer() from ' +
-    'fireIndexLayers.js for the right map. Find and fix this call site.'
-  );
 }
 
 function createForecastLegendControl(data, position) {

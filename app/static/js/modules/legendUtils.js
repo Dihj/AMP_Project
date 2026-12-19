@@ -1,5 +1,9 @@
+export function escapeText(value) {
+  return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 export function formatLegendTitle(data, fallbackTitle = 'Légende') {
-  const rawTitle = String(data?.title || fallbackTitle).trim();
+  const rawTitle = escapeText(data?.title || fallbackTitle).trim();
 
   const dateMatch = rawTitle.match(/\((\d{4}-\d{2}-\d{2})\)$/);
   const dateSuffix = dateMatch ? ` (${dateMatch[1]})` : '';
@@ -27,5 +31,5 @@ export function formatLegendTitle(data, fallbackTitle = 'Légende') {
 }
 
 export function formatLegendUnit(unit) {
-  return unit ? ` (${unit})` : '';
+  return unit ? ` (${escapeText(unit)})` : '';
 }
