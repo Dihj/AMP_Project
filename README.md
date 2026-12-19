@@ -4,9 +4,9 @@ Feux Météo combines weather forecasts, vegetation observations and satellite f
 
 | Layer | Interpretation |
 | --- | --- |
-| FWI | Fire weather severity on the Canadian scale |
-| FWI relatif | FWI compared with the historical distribution for the same location and month |
-| FOPI | Fire occurrence risk score derived from FWI and leaf area index |
+| FWI | Classic Canadian daily fire weather severity |
+| FWI relatif | FWI compared with the historical distribution for the same location and month. Visible when a compatible reference covers the forecast |
+| FOPI | Fire occurrence risk score derived from FWI and verified vegetation optical depth (VOD) |
 | NDVI | Vegetation greenness and change between observation periods |
 | FIRMS | Satellite detections during the past 24 hours |
 

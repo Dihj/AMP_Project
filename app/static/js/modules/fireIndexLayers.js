@@ -37,12 +37,11 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
         throw new Error('Invalid fire index response');
       }
 
-      // Older responses identify the index by title.
-      const prefix = { fwi: 'FWI (', fopi: 'FOPI · FWI', relatif: 'FWI relatif' }[indexType];
-      const matches = data.index == null
-        ? typeof data.stale === 'boolean' && data.title?.startsWith(prefix)
-        : data.index === indexType;
-      if (!matches || data.day_index !== dayNum) {
+      const matches = data.index === indexType && data.method === 'cffdrs-r-4d20a303-lat-09Z-v3';
+      const validScore = indexType !== 'fopi' || (
+        data.fopi_method === 'DiGiuseppe2023-VOD-BA-b430e1f19d1d' && data.vod_status === 'available'
+      );
+      if (!matches || !validScore || data.day_index !== dayNum) {
         throw new Error('Incompatible fire index response');
       }
 
@@ -71,7 +70,7 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
           if (err.message === 'Incompatible fire index response') {
             el.textContent = 'Version du serveur incompatible · indice masqué';
           } else if (err.message.includes('503')) {
-            el.textContent = indexType === 'relatif' ? 'FWI relatif indisponible' : 'Données indisponibles';
+            el.textContent = indexType === 'relatif' ? 'FWI relatif indisponible' : indexType === 'fopi' ? 'FOPI indisponible · VOD absente ou non validée' : 'FWI indisponible';
           } else {
             el.textContent = 'Erreur de chargement';
           }
@@ -123,6 +122,7 @@ function createFireIndexLegendControl(data, position = 'bottomright') {
       <div class="map-legend-panel" style="--map-legend-accent: #f43f5e;">
         <div class="map-legend-title">${displayTitle}${displayUnit}</div>
         ${rowsHtml}
+        ${data.index === 'fopi' && data.vod_coastal_cells > 0 ? '<small>VOD estimée sur une partie du littoral</small><br>' : ''}
         <small>${data.title.startsWith('FOPI') ? 'Transparent · hors zone' : 'Transparent · hors zone ou sans données'}</small>
       </div>
     `;

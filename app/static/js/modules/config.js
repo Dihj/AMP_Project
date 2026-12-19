@@ -22,8 +22,10 @@ export const navConfig = {
     ],
     rightIcons: [
       { name: 'FWI', iconClass: 'fa-fire-flame-curved', key: 'fwi' },
-      { name: 'FOPI', iconClass: 'fa-triangle-exclamation', key: 'fopi' },
-      { name: 'FWI relatif', iconClass: 'fa-chart-line', key: 'relatif' }
+      { name: 'FOPI · VOD', iconClass: 'fa-triangle-exclamation', key: 'fopi' },
+      ...(globalThis.document?.documentElement?.dataset.relativeFwi === '1'
+        ? [{ name: 'FWI relatif', iconClass: 'fa-chart-line', key: 'relatif' }]
+        : [])
     ]
   },
   'About': {

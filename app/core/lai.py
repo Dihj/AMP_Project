@@ -156,7 +156,7 @@ def download_modis_lai(cutoff, grid):
         try:
             saved.append(save_period(end, platform, group, grid))
         except Exception:
-            logger.exception("Skipping unreadable %s LAI period %s", platform, end)
+            logger.warning("Skipping unreadable %s LAI period %s", platform, end)
     if not saved:
         raise ValueError("No complete MODIS LAI periods")
     return saved

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-relative-fwi="{{ '1' if has_relative else '0' }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -174,9 +174,12 @@
                 conditions météo.
               </p>
               <p>
-                Le FOPI associe le FWI à l’indice de surface foliaire (LAI) selon la variante ajustée aux surfaces brûlées de Di Giuseppe (2023). Le NDVI reste consultable séparément.
+                Le FOPI associe le FWI à l’épaisseur optique de la végétation (VOD) selon la variante ajustée aux surfaces brûlées de Di Giuseppe (2023). Sans VOD récente et validée, le FOPI reste indisponible. Le LAI et le NDVI sont des couches indépendantes.
+                La grille d’affichage de 0,05° ne crée pas de détail météorologique ou satellitaire supplémentaire.
                 Ce score de 0 à 1 mesure un risque relatif. Sa calibration à Madagascar reste à valider. Les détections FIRMS sont affichées séparément.
-                Le FWI relatif situe le FWI du jour par rapport aux FWI historiques du même mois et de la même maille (P90, P95, P99). Il ne tient compte ni des feux actifs ni des détections historiques. Ces produits sont indépendants de la
+                En bord de mer, certaines mailles utilisent une estimation de la VOD à partir des mailles terrestres voisines. Le bulletin signale ces estimations.
+                {% if has_relative %}Le FWI relatif situe le FWI du jour par rapport aux FWI historiques du même mois et de la même maille (P90, P95, P99). Il ne tient compte ni des feux actifs ni des détections historiques.{% endif %}
+                Ces produits sont indépendants de la
                 <a href="https://www.meteomadagascar.mg/vigilance/">vigilance officielle de la DGM</a>.
               </p>
             </article>

@@ -18,7 +18,7 @@ from app.core.weather import DAY, HOUR, NOON, T, TD, U, V, UNITS, derive
 from app.scripts.build_thresholds import build
 
 SOURCE = "reanalysis-era5-single-levels"
-RECIPE = "era5-hourly-09Z-1991-2020-v1"
+RECIPE = "era5-hourly-09Z-cffdrs-1991-2020-v3"
 VARIABLES = [
     "2m_temperature",
     "2m_dewpoint_temperature",

@@ -305,7 +305,8 @@ function showForecast(lat, lon, hitFeature, selectedTime) {
         window.alert(data.error || 'Prévision indisponible');
         return;
       }
-      if (!data.scales?.fwi || !data.scales?.fopi || !data.statistics?.fwi || !data.statistics?.fopi) {
+      if (data.quality?.method !== 'cffdrs-r-4d20a303-lat-09Z-v3' ||
+          data.quality?.fopi_method !== 'DiGiuseppe2023-VOD-BA-b430e1f19d1d' || !data.scales?.fwi || !data.scales?.fopi || !data.statistics?.fwi || !data.statistics?.fopi) {
         window.alert('Version du serveur incompatible · bulletin indisponible');
         return;
       }

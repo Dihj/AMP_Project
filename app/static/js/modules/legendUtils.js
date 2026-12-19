@@ -22,7 +22,7 @@ export function formatLegendTitle(data, fallbackTitle = 'Légende') {
   const translations = {
     'Vegetation Index (MODIS 16-Day)': 'Indice de végétation (MODIS 16 jours)',
     FWI: 'Indice météo-feu (FWI)',
-    FOPI: 'FOPI · FWI et indice foliaire',
+    FOPI: 'FOPI · VOD et FWI',
   };
 
   const status = data.stale ? 'PÉRIMÉ · ' : '';

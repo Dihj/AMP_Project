@@ -10,14 +10,14 @@ def create_app():
 
     @app.route("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", has_relative=has_relative_layer())
 
     with app.app_context():
         preload_climate_data(app.config["DATA_DIR"])
 
     from app.api.aifs_frcst import aifs_bp
     from app.api.climate import climate_bp
-    from app.api.fire_indices import fire_indices_bp
+    from app.api.fire_indices import fire_indices_bp, has_relative_layer
     from app.api.firms import firms_bp
     from app.api.forecast import forecast_bp
     from app.api.ndvi import ndvi_bp

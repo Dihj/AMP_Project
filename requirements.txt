@@ -10,7 +10,6 @@ xarray
 dask
 netCDF4
 cftime
-xclim==1.0.1
 scikit-learn
 zarr
 icechunk

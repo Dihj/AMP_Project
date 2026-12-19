@@ -15,6 +15,7 @@ from app.api.ndvi import cached_ndvi
 from app.core.danger import SCALES
 from app.core.products import stale
 from app.core.weather import NAMES
+from app.core.vod import PUBLIC
 
 forecast_bp = Blueprint("forecast", __name__)
 logger = logging.getLogger(__name__)
@@ -162,12 +163,12 @@ def summarize(field, mask, area, key, district, expired):
 
 
 QUALITY_FIELDS = frozenset("""
-    method aifs_init_time created_at_utc fire_code_init_source fire_state_signature
+    method cffdrs_commit issued_utc reference_method aifs_init_time created_at_utc fire_code_init_source fire_state_signature
     spinup_start state_source prior_init_utc rain_end_utc sampling fopi_quality fopi_method
     ndvi_quality ndvi_start ndvi_end ndvi_observation_start ndvi_source_periods
     ndvi_marginal_pct ndvi_older_period_pct lai_source lai_end lai_available_utc
     lai_reference_max lai_oldest_end reference experimental
-""".split())
+""".split()).union(PUBLIC)
 
 
 def public_quality(attrs):
@@ -227,7 +228,7 @@ def summary(ds, lat, lon, geometry):
                 "rh": "Relative Humidity (%)",
                 "rainfall": "Precipitation (mm)",
                 "fwi": "FWI",
-                "fopi": "FOPI",
+                "fopi": "FOPI · VOD",
                 "rain_noon": "24h precipitation to noon (mm)",
                 "relatif": "Relative FWI class",
             }[name]
@@ -238,6 +239,11 @@ def summary(ds, lat, lon, geometry):
                 summarize(field, mask, area, key, bool(geometry), expired)["mean"]
                 for field in ds[key].values
             ]
+    if "vod" in ds:
+        result["vod"] = summarize(ds.vod.values, mask, area, "vod", bool(geometry), expired)["mean"]
+        if "vod_coastal_estimate" in ds:
+            coastal = ds.vod_coastal_estimate.values == 1
+            result["vod_coastal_cells"] = int(np.count_nonzero(mask & coastal))
     if "lai" in ds:
         result["lai"] = summarize(ds.lai.values, mask, area, "lai", bool(geometry), expired)["mean"]
         result["lai_coverage_pct"] = summarize(
