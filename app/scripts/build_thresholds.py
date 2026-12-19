@@ -24,7 +24,12 @@ def build(directory, output, experimental=False):
             if not expected.equals(ds.indexes["time"]) or (years and year != years[-1] + 1):
                 raise ValueError(f"Non-contiguous daily archive at {path}")
             if not experimental and ds.attrs.get("method") != METHOD:
-                raise ValueError("Unverified historical method. Use --experimental for diagnostics only.")
+                raise ValueError(
+                    f"Unverified historical method in {path.name}. "
+                    "Use continuous noon FWI or reconstruct a separate reference with "
+                    "python -m app.scripts.build_era5_reference. "
+                    "The --experimental option is for diagnostics only."
+                )
             years.append(year)
             fields.append(ds.fwi.transpose("time", "latitude", "longitude").load().astype("float32"))
     all_days = xr.concat(fields, dim="time", join="exact")
