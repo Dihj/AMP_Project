@@ -1,4 +1,4 @@
-"""Fit and evaluate logistic recalibration of the actual AMP score, separately by lead."""
+"""Fit and evaluate logistic recalibration of the legacy LAI or NDVI score, separately by lead."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ from sklearn.calibration import calibration_curve
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss
 
-from app.core.fopi import FORMULATION
+from app.core.fopi import LAI_FORMULATION as FORMULATION
 from app.scripts.validate_occurrence import scores
 
 

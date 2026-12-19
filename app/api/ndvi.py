@@ -48,7 +48,7 @@ def download_and_save_ndvi(as_of=None):
         try:
             saved.append(save_period(NDVI_DIR, key, group))
         except Exception:
-            logger.exception("Could not process MODIS %s. Retrying at next refresh.", key)
+            logger.warning("Could not process MODIS %s. Retrying at next refresh.", key)
     if not saved:
         raise ValueError("No recent, complete MODIS periods")
     return saved

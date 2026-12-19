@@ -61,7 +61,7 @@ function renderDay(data, day) {
     const container = document.getElementById(key + '-gauge-container');
     const { levels, labels, colors } = data.scales[key];
     const stats = data.statistics[key][day];
-    const title = key === 'fwi' ? 'FWI' : 'FOPI · LAI';
+    const title = key === 'fwi' ? 'FWI' : 'FOPI · VOD';
     Plotly.purge(container);
     container.textContent = '';
     if (Number.isFinite(value)) {
@@ -85,8 +85,8 @@ function renderDay(data, day) {
         font: { color: isLightMode() ? '#0f172a' : '#fff' }
       }, { displayModeBar: false, responsive: true });
     } else {
-      container.textContent = title + (key === 'fopi' && data.quality.fopi_quality === 'calculation_error'
-        ? ' · erreur de calcul' : ' · données indisponibles');
+      container.textContent = title + (key === 'fopi' && data.quality.vod_status !== 'available'
+        ? ' · VOD indisponible' : ' · données indisponibles');
     }
     if (data.district && Number.isFinite(stats.mean)) {
       const metric = key === 'fopi' ? formatScore : display;
@@ -96,6 +96,11 @@ function renderDay(data, day) {
     }
   }
   const outlook = localOutlook(data, day);
+  if (data.vod_coastal_cells > 0) {
+    details.push(data.district
+      ? `VOD estimée sur le littoral · ${data.vod_coastal_cells} maille(s)`
+      : 'VOD estimée à partir des mailles terrestres voisines du littoral');
+  }
   if (outlook) details.unshift(`<div class="advisory-title">Situation du ${data.dates[day]}</div>${outlook}`);
   if (data.statistics.relatif) {
     const parts = data.statistics.relatif[day].categories.filter(c => c.km2 > 0).map(c =>
@@ -466,9 +471,12 @@ export function renderForecastSummaryModal(data, meta = {}) {
   const rows = [
     ['Température max. (°C)', 'temperature'], ['Humidité min. (%)', 'rh'],
     ['Vent moyen (m/s)', 'wind'], ['Pluie civile (mm)', 'rainfall'],
-    ['Pluie sur 24 h à midi (mm)', 'rain_noon'], ['FWI', 'fwi'], ['FOPI · LAI', 'fopi']
+    ['Pluie sur 24 h à midi (mm)', 'rain_noon'], ['FWI', 'fwi'], ['FOPI · VOD', 'fopi']
   ];
   const vegetation = [];
+  if (Number.isFinite(data.vod)) {
+    vegetation.push(`VOD · ${display(data.vod, 3)} · fin de période ${escapeText(data.quality.vod_end_utc)}`);
+  }
   if (Number.isFinite(data.lai)) {
     vegetation.push(`<b>Indice foliaire (LAI) · ${display(data.lai)} m²/m²</b>`);
     const periods = data.lai_periods || [];

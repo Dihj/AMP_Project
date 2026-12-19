@@ -39,6 +39,8 @@ def run(ds):
         attrs = ds[key].attrs
         if attrs.get("units") != units or attrs.get("step_type") != ("avg" if key == RATE else "instant"):
             raise ValueError(f"Unexpected units or interval convention for {key}")
+    if ds[RATE].attrs.get("standard_name", "precipitation_flux") != "precipitation_flux":
+        raise ValueError("Expected an interval precipitation flux")
     times = pd.DatetimeIndex(init_time(ds) + pd.to_timedelta(ds.lead_time.values))
     if len(times) < 2 or (np.diff(times.values) > np.timedelta64(6, "h")).any():
         raise ValueError("Missing AIFS timestep")

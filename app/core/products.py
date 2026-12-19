@@ -9,13 +9,13 @@ import pandas as pd
 import xarray as xr
 
 DATA = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parents[2] / "data")).resolve()
-ROOT = Path(os.getenv("AMP_PRODUCT_DIR", DATA / "operational_v2")).resolve()
+ROOT = Path(os.getenv("AMP_PRODUCT_DIR", DATA / "operational_v3")).resolve()
 PRODUCT = ROOT / "forecast.nc"
 STATE = ROOT / "state.nc"
-METHOD = "aifs-noon-09Z-v2"
+METHOD = "cffdrs-r-4d20a303-lat-09Z-v3"
 
 
-def atomic_nc(ds, path, *, compress=False):
+def atomic_nc(ds, path, *, compress=False, validate=None, retain=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
@@ -26,8 +26,18 @@ def atomic_nc(ds, path, *, compress=False):
         with xr.open_dataset(tmp) as check:
             if check.sizes != ds.sizes:
                 raise ValueError("Incomplete NetCDF")
+            if validate:
+                validate(check)
         tmp.chmod(0o644)
-        os.replace(tmp, path)
+        if retain is not None:
+            retain.parent.mkdir(parents=True, exist_ok=True)
+            os.link(tmp, retain)
+        try:
+            os.replace(tmp, path)
+        except BaseException:
+            if retain is not None:
+                retain.unlink(missing_ok=True)
+            raise
     finally:
         tmp.unlink(missing_ok=True)
 

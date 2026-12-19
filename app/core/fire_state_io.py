@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 
+from app.core.classic import REFERENCE
 from app.core.indices import CODES
 from app.core.products import METHOD, ROOT, STATE, atomic_nc
 from app.core.weather import DAY
@@ -16,8 +17,20 @@ def load_operational_state(path=STATE):
     with xr.open_dataset(path) as ds:
         if ds.attrs.get("method") != METHOD or not set(CODES).issubset(ds):
             raise ValueError("Incompatible moisture state. Reconstruct in a new directory.")
-        if pd.isna(pd.Timestamp(ds.attrs["valid_date"])):
-            raise ValueError("Undated state")
+        last = pd.Timestamp(ds.attrs.get("valid_date"))
+        first = pd.Timestamp(ds.attrs.get("first_input"))
+        if (
+            pd.isna(last)
+            or pd.isna(first)
+            or first > last
+            or ds.attrs.get("cffdrs_commit") != REFERENCE
+            or ds.attrs.get("initialization") != "standard_85_6_15"
+            or ds.attrs.get("last_input") != str(last.date())
+            or ds.attrs.get("previous_date") != str((last - DAY).date())
+            or ds.attrs.get("days_processed") != (last - first).days + 1
+            or not ds.attrs.get("source")
+        ):
+            raise ValueError("Missing or inconsistent moisture-state history")
         return ds.load()
 
 
