@@ -36,9 +36,6 @@ systemd/
 *.service.d/
 *.timer.d/
 .nginx/
-.agents/
-.codex/
-.claude/
 
 # Datasets, local exports and backups
 data/
