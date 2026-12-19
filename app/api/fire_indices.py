@@ -144,8 +144,9 @@ def build_product(noon, calendar, state, thresholds=None):
     if thresholds:
         with xr.open_dataset(thresholds) as reference:
             out["relatif"] = relative_classes(out.fwi, reference).load()
+            source = "ERA5 " if reference.attrs.get("weather_source") == "reanalysis-era5-single-levels" else ""
             out.attrs.update(
-                reference=f"{reference.start_year}–{reference.end_year}",
+                reference=f"{source}{reference.start_year}–{reference.end_year}",
                 experimental=reference.attrs["experimental"],
             )
     for k in SCALES:

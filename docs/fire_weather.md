@@ -37,3 +37,19 @@ Relative FWI uses monthly historical FWI percentiles P90, P95 and P99 at each re
 District statistics use the spherical area of cells whose centres fall within the boundary. The alert rule requires adjacent cells and at least 10% of the area at or above the class. The lowest class also requires at least 90% coverage. These are operational criteria. Stale forecasts suppress alerts.
 
 FIRMS detections and monthly fire climatology provide separate observational context. Satellite coverage, clouds and overpass times affect detection. The [DGM vigilance service](https://www.meteomadagascar.mg/vigilance/) remains the source of official warnings.
+
+## Reconstructing a monthly reference from ERA5
+
+The reference builder uses [ERA5 hourly single levels](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels) at 0.25° over 10–26° S and 43–51° E. The 1991–2020 baseline follows the [WMO standard normal period](https://extranet.wmo.int/edistrib_exped/grp_prs/_en/2011_2022_Archives/Archives%202021/16953-2021-S-CS-CMP-CLINO9120-en.pdf). The percentile choices and the one-year spin-up are application decisions. The reconstruction uses December 1989 for the first rainfall boundary, starts the moisture codes in January 1990 and carries them continuously through December 2020. The reference excludes 1990.
+
+At 09 UTC the builder converts 2 m air and dew point temperatures from K to °C and uses the 10 m wind components in m/s. [ERA5 hourly precipitation](https://confluence.ecmwf.int/pages/viewpage.action?pageId=185086725) is in metres for the preceding hour. The daily rainfall in mm equals 1000 times the sum of totals ending at 10–23 UTC on the previous date and 00–09 UTC on the current date. ERA5-Land uses different accumulation conventions.
+
+The command requires CDS access and acceptance of the dataset terms. It downloads one month per request and retains reduced monthly checkpoints. Repeating the command after an interruption reuses completed months.
+
+```bash
+python -m app.scripts.build_era5_reference
+```
+
+The default output is a separate reference.nc in the versioned ERA5 directory. Adding `--install` creates thresholds.nc only when absent. The next scheduled calculation reads the reference. The ERA5 source is recorded separately from the shared noon calculation method. Historical data based on daily extrema or annual code resets cannot be converted by relabelling.
+
+P90, P95 and P99 require at least 500 valid daily FWI values and 90% completeness per grid cell and calendar month. The display uses the nearest historical cell and requires strictly increasing thresholds. AIFS and ERA5 have different model biases. Percentile exceedance frequencies and predictive skill require independent assessment across regions and seasons.
