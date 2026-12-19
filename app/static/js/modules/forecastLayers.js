@@ -129,6 +129,15 @@ export function updateLeftForecastLayer(mapLeft, parameter = 'temp', day = 0) {
     })
     .catch(err => {
       if (err.name !== 'AbortError') {
+        clearLeftForecastLayer(mapLeft);
+        hideMapLoading(mapLeft);
+        const warning = L.control({ position: 'bottomright' });
+        warning.onAdd = () => {
+          const el = L.DomUtil.create('div','map-legend-panel');
+          el.textContent = err.message.includes('503') ? 'Données indisponibles' : 'Erreur de chargement';
+          return el;
+        };
+        leftForecastLegendControl = warning.addTo(mapLeft);
         console.error("Left map forecast update error:", err);
       }
     });

@@ -1,88 +1,67 @@
 # app/api/firms.py
 
 import io
-import time
 import logging
+import time
+
 import pandas as pd
 import requests
-import os
 from flask import Blueprint, jsonify
 
 logger = logging.getLogger(__name__)
 
 # Define Flask Blueprint
-firms_bp = Blueprint('firms', __name__)
+firms_bp = Blueprint("firms", __name__)
 
 # Global in-memory cache
-FIRE_CACHE = {
-    "last_fetched": 0,
-    "data": []
-}
-
-DEBUG_MODE = os.environ.get("FLASK_DEBUG", "false").strip().lower() in ("1", "true", "yes")
-CACHE_TTL = 21600  # 06 hours (in seconds)
+FIRE_CACHE = {"last_fetched": 0, "data": []}
 
 FIRMS_CSV_URL = "https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Southern_Africa_24h.csv"
 
 # Bounding box for Madagascar
-MADAGASCAR_BBOX = {
-    "lat_min": -25.7,
-    "lat_max": -11.9,
-    "lon_min": 43.1,
-    "lon_max": 50.8
-}
+MADAGASCAR_BBOX = {"lat_min": -25.7, "lat_max": -11.9, "lon_min": 43.1, "lon_max": 50.8}
 
-@firms_bp.route('/api/active-fires-24h', methods=['GET'])
-def get_active_fires_24h():
-    current_time = time.time()
-    
-    # 1. DEBUG MODE: Return cache if loaded once
-    if DEBUG_MODE and FIRE_CACHE["data"]:
-        return jsonify({"status": "success", "mode": "debug", "count": len(FIRE_CACHE["data"]), "fires": FIRE_CACHE["data"]})
 
-    # 2. PRODUCTION MODE: Return cache if less than 12 hours old
-    if not DEBUG_MODE and (current_time - FIRE_CACHE["last_fetched"] < CACHE_TTL) and FIRE_CACHE["data"]:
-        return jsonify({"status": "success", "mode": "production_cached", "count": len(FIRE_CACHE["data"]), "fires": FIRE_CACHE["data"]})
-
-    # 3. Fetch fresh CSV from NASA FIRMS
-    try:
-        logger.info("Fetching fresh 24h MODIS fire data from NASA FIRMS...")
+def fire_points():
+    now = time.time()
+    if now - FIRE_CACHE["last_fetched"] >= 900:
         response = requests.get(FIRMS_CSV_URL, timeout=12)
         response.raise_for_status()
-
-        # Parse CSV string directly into pandas
         df = pd.read_csv(io.StringIO(response.text))
-
-        # Filter strictly for Madagascar domain
-        mask = (
-            (df['latitude'] >= MADAGASCAR_BBOX['lat_min']) &
-            (df['latitude'] <= MADAGASCAR_BBOX['lat_max']) &
-            (df['longitude'] >= MADAGASCAR_BBOX['lon_min']) &
-            (df['longitude'] <= MADAGASCAR_BBOX['lon_max'])
+        acq = pd.to_datetime(
+            df.acq_date + df.acq_time.astype(str).str.zfill(4), format="%Y-%m-%d%H%M", utc=True
         )
-        filtered_df = df[mask]
+        end = pd.Timestamp(now, unit="s", tz="UTC")
+        if not acq.between(end - pd.Timedelta(days=1), end).any():
+            raise ValueError("No recent acquisitions in regional feed")
+        df = df.assign(acquisition_utc=acq)[acq.between(end - pd.Timedelta(days=1), end)]
+        box = MADAGASCAR_BBOX
+        df = df[
+            df.latitude.between(box["lat_min"], box["lat_max"])
+            & df.longitude.between(box["lon_min"], box["lon_max"])
+        ]
+        points = [
+            dict(
+                lat=float(r.latitude),
+                lon=float(r.longitude),
+                brightness=float(r.brightness),
+                confidence=str(r.confidence),
+                acq_time=f"{r.acq_date} {int(r.acq_time):04d}",
+                acquisition_utc=r.acquisition_utc.isoformat(),
+            )
+            for r in df.dropna(subset=["brightness"]).itertuples()
+        ]
+        FIRE_CACHE.update(last_fetched=now, data=points)
+    cutoff = (pd.Timestamp(now, unit="s", tz="UTC") - pd.Timedelta(days=1)).isoformat()
+    recent = [p for p in FIRE_CACHE["data"] if p["acquisition_utc"] >= cutoff]
+    return recent, pd.Timestamp(FIRE_CACHE["last_fetched"], unit="s", tz="UTC").isoformat()
 
-        # Extract minimal payload
-        fire_points = []
-        for _, row in filtered_df.iterrows():
-            fire_points.append({
-                "lat": round(float(row['latitude']), 4),
-                "lon": round(float(row['longitude']), 4),
-                "brightness": float(row['brightness']),
-                "confidence": str(row['confidence']),
-                "acq_time": f"{row['acq_date']} {str(row['acq_time']).zfill(4)}"
-            })
 
-        # Update cache
-        FIRE_CACHE["last_fetched"] = current_time
-        FIRE_CACHE["data"] = fire_points
-
-        return jsonify({"status": "success", "mode": "fresh_download", "count": len(fire_points), "fires": fire_points})
-
-    except Exception as e:
-        logger.error(f"Failed to fetch FIRMS fire data: {e}")
-        if FIRE_CACHE["data"]:
-            return jsonify({"status": "warning", "message": str(e), "fires": FIRE_CACHE["data"]})
-        return jsonify({"error": f"Error processing FIRMS data: {str(e)}"}), 500
-
-    
+@firms_bp.route("/api/active-fires-24h")
+def get_active_fires_24h():
+    try:
+        points, fetched = fire_points()
+        return jsonify(status="success", fires=points, count=len(points), fetched_utc=fetched)
+    except Exception:
+        logger.exception("FIRMS unavailable")
+        return jsonify(status="error", error="Détections indisponibles"), 503

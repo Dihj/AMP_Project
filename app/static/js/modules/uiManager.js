@@ -1,6 +1,6 @@
 // static/js/modules/uiManager.js
 
-import { navConfig } from './config.js';
+import { navConfig, defaultTime } from './config.js';
 import { triggerResize, getMapLeft, getMapRight } from './mapManager.js';
 import { 
   updateLeftClimateLayer, 
@@ -19,7 +19,7 @@ export const state = {
   selectedIcon: 'Temp',        // For MON mode
   leftForecastIcon: 'Temp',     // For FOR mode (Left Map: Rain, Temp, Wind, RH, NDVI)
   rightForecastIcon: 'FWI',     // For FOR mode (Right Map: FWI, FOPI)
-  selectedTime: navConfig['MON'].timeData[0],
+  selectedTime: defaultTime('MON'),
   fireVisible: true,
   currentOpacity: 0.75,
   fixedScale: false,
@@ -88,7 +88,7 @@ export function renderUI() {
 
   // Validate selected time
   if (!config.timeData.includes(state.selectedTime)) {
-    state.selectedTime = config.timeData[0];
+    state.selectedTime = defaultTime(state.currentNav);
   }
 
   if (drawerTitle) {
@@ -122,14 +122,14 @@ export function renderUI() {
       // Group 1: Left Map Weather & NDVI
       const leftLabel = document.createElement('div');
       leftLabel.className = 'sidebar-section-title';
-      leftLabel.innerText = 'CARTE DU GAUCHE';
+      leftLabel.innerText = 'CARTE DE GAUCHE';
       iconBar.appendChild(leftLabel);
 
       config.leftIcons.forEach(item => {
         const iconBtn = document.createElement('button');
         iconBtn.className = `icon-btn ${state.leftForecastIcon === item.name ? 'active' : ''}`;
         iconBtn.innerHTML = `<i class="fa-solid ${item.iconClass}"></i>`;
-        iconBtn.title = `Carte du gauche: ${item.name}`;
+        iconBtn.title = `Carte de gauche · ${item.name}`;
 
         iconBtn.addEventListener('click', () => {
           state.leftForecastIcon = item.name;
@@ -148,14 +148,14 @@ export function renderUI() {
       // Group 2: Right Map Fire Risk Indices
       const rightLabel = document.createElement('div');
       rightLabel.className = 'sidebar-section-title';
-      rightLabel.innerText = 'CARTE DU DROITE';
+      rightLabel.innerText = 'CARTE DE DROITE';
       iconBar.appendChild(rightLabel);
 
       config.rightIcons.forEach(item => {
         const iconBtn = document.createElement('button');
         iconBtn.className = `icon-btn ${state.rightForecastIcon === item.name ? 'active' : ''}`;
         iconBtn.innerHTML = `<i class="fa-solid ${item.iconClass}"></i>`;
-        iconBtn.title = `Carte du droite: ${item.name}`;
+        iconBtn.title = `Carte de droite · ${item.name}`;
 
         iconBtn.addEventListener('click', () => {
           state.rightForecastIcon = item.name;
@@ -211,13 +211,13 @@ export function renderUI() {
     if (state.leftForecastIcon === 'NDVI') {
       updateLeftForecastLayer(mapLeft, 'NDVI', dayNum);
     } else {
-      const paramKeyMap = { 'Temp': 'temp', 'Rain': 'rr', 'Wind': 'wind', 'RH': 'rh' };
+      const paramKeyMap = { 'Temp': 'temp', 'Rain': 'rr', 'Wind': 'wind', 'RH': 'rh', 'LAI': 'lai' };
       const fcstKey = paramKeyMap[state.leftForecastIcon] || 'temp';
       updateLeftForecastLayer(mapLeft, fcstKey, dayNum);
     }
 
     // --- RIGHT MAP (Fire Risk Index: FWI / FOPI) ---
-    const fireKey = state.rightForecastIcon.toLowerCase(); // 'fwi' or 'fopi'
+    const fireKey = config.rightIcons.find(item => item.name === state.rightForecastIcon)?.key ?? 'fwi';
     updateRightFireIndexLayer(mapRight, fireKey, dayNum);
   }
 

@@ -1,6 +1,6 @@
 // static/js/main.js
 
-import { navConfig } from './modules/config.js';
+import { navConfig, defaultTime } from './modules/config.js';
 import { 
   initMapsOnce, 
   triggerResize, 
@@ -93,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.currentNav = targetNav;
 
         // Reset selected time for target tab
-        state.selectedTime = navConfig[state.currentNav].timeData[0];
+        state.selectedTime = defaultTime(targetNav);
 
         // Safely set icon state based on available structure
         if (state.currentNav === 'MON') {
@@ -164,5 +164,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // BOOT SEQUENCE
   // ==========================================
   initMapsOnce(state.currentOpacity, state.fireVisible);
+  document.querySelectorAll('.layer-checkbox:checked').forEach(chk => {
+    toggleBoundaryLayer(chk.dataset.layer, true);
+  });
   renderUI();
 });

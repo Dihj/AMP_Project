@@ -1,18 +1,13 @@
-
 import argparse
 import glob
 import logging
 import os
 import sys
 
-import numpy as np
 import pandas as pd
 import xarray as xr
-import xclim
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-
-from app.core.fire_state_io import save_climatology, EMERGENCY_FFMC, EMERGENCY_DMC, EMERGENCY_DC  # noqa: E402
+from app.core.fire_state_io import save_climatology  # noqa: E402
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,72 +41,58 @@ def load_archive(archive_path):
     return ds
 
 
-def run_sequential_cffdrs(ds, start_year, end_year):
+def run_sequential_cffdrs(ds, start_year, end_year, output=None):
+    from pathlib import Path
 
-    yearly_ffmc, yearly_dmc, yearly_dc = [], [], []
+    from app.core.indices import CODES, calculate, initial_codes
+    from app.core.products import METHOD, atomic_nc
 
-    ffmc_seed = xr.full_like(ds["tas"].isel(time=0), EMERGENCY_FFMC, dtype="float32")
-    dmc_seed = xr.full_like(ds["tas"].isel(time=0), EMERGENCY_DMC, dtype="float32")
-    dc_seed = xr.full_like(ds["tas"].isel(time=0), EMERGENCY_DC, dtype="float32")
-    lat = ds["latitude"]
-
+    expected = pd.date_range(f"{start_year}-01-01", f"{end_year}-12-31")
+    if not ds.sel(time=slice(expected[0], expected[-1])).indexes["time"].equals(expected):
+        raise ValueError("Daily archive has gaps or duplicates")
+    seed = initial_codes(ds.tas.isel(time=0, drop=True).load())
+    years = []
     for year in range(start_year, end_year + 1):
-        year_ds = ds.sel(time=str(year))
-        if year_ds.sizes.get("time", 0) == 0:
-            logger.warning(f"No data for year {year} - skipping.")
-            continue
-
-        logger.info(f"Running CFFDRS recursion for {year} ({year_ds.sizes['time']} days)...")
-
-        pr = year_ds["pr"].copy()
-        pr.attrs["units"] = "mm/day"
-
-        dc, dmc, ffmc, isi, bui, fwi = xclim.indices.cffwis_indices(
-            tas=year_ds["tas"], pr=pr, sfcWind=year_ds["wind"], hurs=year_ds["hurs"],
-            lat=lat, ffmc0=ffmc_seed, dmc0=dmc_seed, dc0=dc_seed,
-        )
-
-        yearly_ffmc.append(ffmc)
-        yearly_dmc.append(dmc)
-        yearly_dc.append(dc)
-
-        # CFFDRS convention: each new fire season restarts from the
-        # standard spring start-up constants rather than carrying the
-        # previous year's late-season drought code forward, which is how
-        # both the Canadian Forest Service and EFFIS build multi-decadal
-        # climatologies.
-        ffmc_seed = xr.full_like(ffmc_seed, EMERGENCY_FFMC)
-        dmc_seed = xr.full_like(dmc_seed, EMERGENCY_DMC)
-        dc_seed = xr.full_like(dc_seed, EMERGENCY_DC)
-
-    all_ffmc = xr.concat(yearly_ffmc, dim="time")
-    all_dmc = xr.concat(yearly_dmc, dim="time")
-    all_dc = xr.concat(yearly_dc, dim="time")
-    return all_ffmc, all_dmc, all_dc
+        out = calculate(ds.sel(time=str(year)).load(), seed)
+        seed = out[list(CODES)].isel(time=-1, drop=True)
+        out.attrs.update(method=METHOD, initialization=f"continuous from January {start_year}")
+        if output:
+            atomic_nc(out, Path(output) / f"fwi_components_{year}.nc")
+        years.append(out[list(CODES)])
+    codes = xr.concat(years, "time")
+    return tuple(codes[k] for k in CODES)
 
 
 def build_doy_climatology(all_ffmc, all_dmc, all_dc):
-    """Groupby(time.dayofyear).mean() for each code - the final climatology step."""
-    logger.info("Aggregating to day-of-year climatology (groupby time.dayofyear.mean)...")
-    ffmc_clim = all_ffmc.groupby("time.dayofyear").mean(dim="time", skipna=True)
-    dmc_clim = all_dmc.groupby("time.dayofyear").mean(dim="time", skipna=True)
-    dc_clim = all_dc.groupby("time.dayofyear").mean(dim="time", skipna=True)
-    return ffmc_clim, dmc_clim, dc_clim
+    """Group on a leap-year template so March through December stay aligned."""
+
+    def aggregate(da):
+        days = pd.to_datetime(da.time.dt.strftime("2000-%m-%d").values).day_of_year
+        return da.assign_coords(dayofyear=("time", days)).groupby("dayofyear").mean("time")
+
+    return tuple(aggregate(a) for a in (all_ffmc, all_dmc, all_dc))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Build day-of-year FFMC/DMC/DC climatology from a historical weather archive.")
-    parser.add_argument("--archive", type=str, required=True, help="Path (or glob) to the historical daily weather archive.")
+    parser = argparse.ArgumentParser(
+        description="Build day-of-year FFMC/DMC/DC climatology from a historical weather archive."
+    )
+    parser.add_argument(
+        "--archive", type=str, required=True, help="Path (or glob) to the historical daily weather archive."
+    )
     parser.add_argument("--start-year", type=int, default=1981)
     parser.add_argument("--end-year", type=int, default=2020)
+    parser.add_argument("--output", help="Directory for continuous FWI component years")
     args = parser.parse_args()
 
     try:
         ds = load_archive(args.archive)
-        all_ffmc, all_dmc, all_dc = run_sequential_cffdrs(ds, args.start_year, args.end_year)
+        all_ffmc, all_dmc, all_dc = run_sequential_cffdrs(ds, args.start_year, args.end_year, args.output)
         ffmc_clim, dmc_clim, dc_clim = build_doy_climatology(all_ffmc, all_dmc, all_dc)
         save_climatology(
-            ffmc_clim, dmc_clim, dc_clim,
+            ffmc_clim,
+            dmc_clim,
+            dc_clim,
             period_label=f"{args.start_year}-{args.end_year}",
         )
         logger.info("Fire-code climatology build complete.")
@@ -122,4 +103,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    

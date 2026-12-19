@@ -25,7 +25,7 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
   }
   fireIndexFetchController = new AbortController();
 
-  showMapLoading(mapRight, `Loading ${indexType.toUpperCase()} (Day ${dayNum})...`, '#f43f5e');
+  showMapLoading(mapRight, `Chargement ${indexType.toUpperCase()} (jour ${dayNum})...`, '#f43f5e');
 
   const url = `/api/fire-indices/plot?index=${encodeURIComponent(indexType)}&day=${dayNum}`;
 
@@ -46,7 +46,7 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
       clearRightFireIndexLayer(mapRight);
 
       rightFireIndexOverlay = L.imageOverlay(data.imageUrl, data.bounds, {
-        opacity: 0.8,
+        opacity: indexType === 'fopi' ? 0.97 : 0.8,
         interactive: false,
         zIndex: 400,
         className: 'amp-raster-overlay'
@@ -60,7 +60,15 @@ export function updateRightFireIndexLayer(mapRight, indexType = 'fwi', dayNum = 
     .catch((err) => {
 
       if (err.name !== 'AbortError') {
+        clearRightFireIndexLayer(mapRight);
         hideMapLoading(mapRight);
+        const warning = L.control({ position: 'bottomright' });
+        warning.onAdd = () => {
+          const el = L.DomUtil.create('div','map-legend-panel');
+          el.textContent = err.message.includes('503') ? 'Données indisponibles' : 'Erreur de chargement';
+          return el;
+        };
+        rightFireIndexLegendControl = warning.addTo(mapRight);
         console.error('Failed to load Fire Index layer:', err);
       }
 
@@ -108,6 +116,7 @@ function createFireIndexLegendControl(data, position = 'bottomright') {
       <div class="map-legend-panel" style="--map-legend-accent: #f43f5e;">
         <div class="map-legend-title">${displayTitle}${displayUnit}</div>
         ${rowsHtml}
+        <small>${data.title.startsWith('FOPI') ? 'Transparent · hors zone' : 'Transparent · hors zone ou sans données'}</small>
       </div>
     `;
 

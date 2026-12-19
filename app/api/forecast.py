@@ -1,313 +1,277 @@
-# app/api/forecast.py
+"""Read every model field in a summary from a single published snapshot."""
 
-import os
-import time
-import math
-import pandas as pd
+import json
+import logging
+
 import numpy as np
-import rioxarray
-import xarray as xr
-import shapely.geometry as sg
+from flask import Blueprint, jsonify, request
+from rasterio.features import geometry_mask
+from rasterio.transform import from_origin
 from shapely.geometry import Point, shape
-from flask import Blueprint, request, jsonify
-from app.api.aifs_frcst import get_daily_weather_field, FORECAST_HORIZON_DAYS
-from app.api.fire_indices import get_fire_index_field, get_fire_index_dates
 
-forecast_bp = Blueprint('forecast', __name__)
+from app.api.fire_indices import _load_precomputed_fire_index_dataset
+from app.api.firms import fire_points
+from app.api.ndvi import cached_ndvi
+from app.core.danger import SCALES
+from app.core.products import stale
+from app.core.weather import NAMES
 
-# NASA FIRMS 24h CSV URL for Southern Africa
-FIRMS_CSV_URL = "https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Southern_Africa_24h.csv"
+forecast_bp = Blueprint("forecast", __name__)
+logger = logging.getLogger(__name__)
 
-FIRMS_CACHE = {
-    "last_fetched": 0,
-    "df": None
-}
 
-NUM_DAYS = FORECAST_HORIZON_DAYS
-
-def get_latest_firms_data(ttl_seconds=900):
-
-    now = time.time()
-    if FIRMS_CACHE["df"] is not None and (now - FIRMS_CACHE["last_fetched"] < ttl_seconds):
-        return FIRMS_CACHE["df"]
-
+def compute_fire_proximity_firms(
+    geometry_dict=None, lat=None, lon=None, max_radius_km=50.0, cell_bounds=None
+):
     try:
-        df = pd.read_csv(FIRMS_CSV_URL)
-        df.columns = [c.lower() for c in df.columns]
-        FIRMS_CACHE["df"] = df
-        FIRMS_CACHE["last_fetched"] = now
-        print(f"[FIRMS] Successfully cached {len(df)} active fire records from NASA FIRMS.")
-        return df
-    except Exception as e:
-        print(f"[FIRMS] Error fetching FIRMS CSV: {e}")
-        return FIRMS_CACHE["df"] if FIRMS_CACHE["df"] is not None else pd.DataFrame()
-
-
-def haversine_distance_km(lat1, lon1, lat2, lon2):
-    """
-    Calculates the Great Circle distance between two points in km using the Haversine formula.
-    """
-    R = 6371.0
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
-    a = (math.sin(dlat / 2) ** 2 +
-         math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2)
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return R * c
-
-
-def compute_fire_proximity_firms(geometry_dict=None, lat=None, lon=None, max_radius_km=50.0):
-    """
-    Computes active fire count inside a polygon OR distance from clicked point to nearest FIRMS active fire.
-    """
-    df_fires = get_latest_firms_data()
-    if df_fires.empty or ('latitude' not in df_fires.columns or 'longitude' not in df_fires.columns):
-        return {"active_count": 0, "min_distance_km": None}
-
-    fire_lats = df_fires['latitude'].values
-    fire_lons = df_fires['longitude'].values
-
-    if geometry_dict:
-        try:
-            poly = shape(geometry_dict)
-            inside_count = 0
-            min_km = float('inf')
-
-            for flat, flon in zip(fire_lats, fire_lons):
-                pt = Point(flon, flat)
-                if poly.contains(pt) or poly.intersects(pt):
-                    inside_count += 1
-                else:
-                    centroid = poly.centroid
-                    d_km = haversine_distance_km(centroid.y, centroid.x, flat, flon)
-                    if d_km < min_km:
-                        min_km = d_km
-
-            if inside_count > 0:
-                return {"active_count": inside_count, "min_distance_km": 0.0}
-
-            if min_km != float('inf') and min_km <= max_radius_km:
-                return {"active_count": 0, "min_distance_km": round(min_km, 2)}
-            else:
-                return {"active_count": 0, "min_distance_km": round(min_km, 2) if min_km != float('inf') else None}
-
-        except Exception as e:
-            print(f"[FIRMS] Error evaluating polygon fire intersection: {e}")
-            return {"active_count": 0, "min_distance_km": None}
-
-    elif lat is not None and lon is not None:
-        distances = [haversine_distance_km(lat, lon, flat, flon) for flat, flon in zip(fire_lats, fire_lons)]
-        if not distances:
-            return {"active_count": 0, "min_distance_km": None}
-
-        min_km = min(distances)
-        nearby_count = sum(1 for d in distances if d <= max_radius_km)
-
-        return {
-            "active_count": nearby_count if min_km <= max_radius_km else 0,
-            "min_distance_km": round(min_km, 2)
-        }
-
-    return {"active_count": 0, "min_distance_km": None}
-
-
-def compute_ndvi_trend_from_files(lat=None, lon=None, geometry_dict=None, ndvi_dir="./data/NDVI"):
-    """
-    Computes NDVI Delta (latest - previous) using ./data/NDVI/latest_ndvi.nc and previous_ndvi.nc
-    """
-    latest_path = os.path.join(ndvi_dir, "latest_ndvi.nc")
-    previous_path = os.path.join(ndvi_dir, "previous_ndvi.nc")
-
-    if not (os.path.exists(latest_path) and os.path.exists(previous_path)):
-        print(f"[NDVI] NetCDF files missing in {ndvi_dir}")
-        return 0.0
-
-    try:
-        ds_latest = xr.open_dataset(latest_path)["NDVI"]
-        ds_prev = xr.open_dataset(previous_path)["NDVI"]
-
-        for da in (ds_latest, ds_prev):
-            if da.rio.crs is None:
-                da.rio.write_crs("EPSG:4326", inplace=True)
-            da.rio.set_spatial_dims(x_dim="longitude", y_dim="latitude", inplace=True)
-
-        def extract_single_val(da):
-            lat_key = next((k for k in ['latitude', 'lat', 'y'] if k in da.dims or k in da.coords), None)
-            lon_key = next((k for k in ['longitude', 'lon', 'x'] if k in da.dims or k in da.coords), None)
-
-            if geometry_dict:
-                clipped = da.rio.clip([geometry_dict], crs="EPSG:4326", drop=True)
-                spatial_dims = [d for d in [lat_key, lon_key] if d in clipped.dims]
-                reduced = clipped.mean(dim=spatial_dims, skipna=True) if spatial_dims else clipped.mean(skipna=True)
-            elif lat is not None and lon is not None:
-                reduced = da.sel({lat_key: lat, lon_key: lon}, method='nearest')
-            else:
-                return 0.0
-
-            val = np.atleast_1d(np.nan_to_num(reduced.values, nan=0.0)).flatten()
-            return float(val[0]) if val.size > 0 else 0.0
-
-        latest_val = extract_single_val(ds_latest)
-        prev_val = extract_single_val(ds_prev)
-
-        ds_latest.close()
-        ds_prev.close()
-
-        delta = latest_val - prev_val
-        return round(float(delta), 4)
-
-    except Exception as e:
-        print(f"[NDVI] Delta calculation error: {e}")
-        return 0.0
-
-
-def _extract_from_field(field, lat=None, lon=None, geometry_dict=None):
-    """
-    Extract a single scalar value from a field returned by
-    get_daily_weather_field() or get_fire_index_field().
-    """
-    lat_key = next((k for k in ['latitude', 'lat', 'y'] if k in field.dims or k in field.coords), None)
-    lon_key = next((k for k in ['longitude', 'lon', 'x'] if k in field.dims or k in field.coords), None)
-    
-    if lat_key is None or lon_key is None:
-        return 0.0
-
-    try:
-        field_clean = field.copy()
-
-        if hasattr(field_clean, "rio") and field_clean.rio.nodata is not None:
-            field_clean = field_clean.where(field_clean != field_clean.rio.nodata)
-
-        field_clean = field_clean.where((field_clean >= 0) & (field_clean < 2000.0))
-
+        fires, fetched = fire_points()
+        cell_count = None
         if geometry_dict:
-            if field_clean.rio.crs is None:
-                field_clean = field_clean.rio.write_crs("EPSG:4326")
-            
-            clipped = field_clean.rio.clip([geometry_dict], crs="EPSG:4326", drop=True)
-            
-            spatial_dims = [d for d in [lat_key, lon_key] if d in clipped.dims]
-            if spatial_dims:
-                reduced = clipped.mean(dim=spatial_dims, skipna=True)
-            else:
-                reduced = clipped.mean(skipna=True)
-                
-            val = reduced.values
-        elif lat is not None and lon is not None:
-            selected = field_clean.sel({lat_key: lat, lon_key: lon}, method="nearest")
-            val = selected.values
+            polygon = shape(geometry_dict)
+            local = [f for f in fires if polygon.covers(Point(f["lon"], f["lat"]))]
+            count = len(local)
+            distance = 0 if count else None
         else:
-            return 0.0
+            y = np.radians([p["lat"] for p in fires])
+            x = np.radians([p["lon"] for p in fires])
+            a = (
+                np.sin((y - np.radians(lat)) / 2) ** 2
+                + np.cos(y) * np.cos(np.radians(lat)) * np.sin((x - np.radians(lon)) / 2) ** 2
+            )
+            distances = 12742 * np.arcsin(np.sqrt(a))
+            local = [f for f, km in zip(fires, distances) if km <= max_radius_km]
+            count = len(local)
+            if cell_bounds is not None:
+                south, west, north, east = cell_bounds
+                cell_count = sum(1 for f in local if south < f["lat"] <= north and west <= f["lon"] < east)
+            distance = round(float(distances.min()), 2) if fires else None
+        return dict(
+            active_count=count,
+            cell_count=cell_count,
+            latest_acquisition_utc=max((f["acquisition_utc"] for f in local), default=None),
+            min_distance_km=distance,
+            fetched_utc=fetched,
+            scope="polygon" if geometry_dict else "50km",
+            status="observed",
+        )
+    except Exception:
+        logger.exception("FIRMS unavailable")
+        return dict(active_count=None, min_distance_km=None, status="unavailable")
 
-        val_flat = np.atleast_1d(val).flatten()
-        if val_flat.size == 0 or np.isnan(val_flat[0]):
-            return 0.0
-            
-        res = float(val_flat[0])
-        return res if np.isfinite(res) else 0.0
 
-    except Exception as e:
-        print(f"[Forecast Summary] extraction error: {e}")
-        return 0.0
-
-
-def extract_series(field_fn, num_days=NUM_DAYS, lat=None, lon=None, geometry_dict=None):
-
-    out = []
-    for day in range(num_days):
-        try:
-            field = field_fn(day)
-            val = _extract_from_field(field, lat, lon, geometry_dict)
-        except Exception as e:
-            print(f"[Forecast Summary] extraction error (day {day}): {e}")
-            val = 0.0
-        out.append(round(val, 4))
-    return out
+def selection(ds, lat, lon, geometry):
+    x, y = ds.longitude.values, ds.latitude.values
+    dx, dy = x[1] - x[0], y[0] - y[1]
+    if geometry:
+        return geometry_mask(
+            [geometry], (len(y), len(x)), from_origin(x[0] - dx / 2, y[0] + dy / 2, dx, dy), invert=True
+        )
+    mask = np.zeros((len(y), len(x)), bool)
+    i, j = np.argmin(abs(y - lat)), np.argmin(abs(x - lon))
+    if abs(y[i] - lat) <= dy / 2 and abs(x[j] - lon) <= dx / 2:
+        mask[i, j] = True
+    return mask
 
 
-@forecast_bp.route('/api/forecast/summary', methods=['POST'])
+def compute_ndvi_trend_from_files(ds, lat, lon, geometry):
+    if not ds.attrs.get("previous_ndvi_file") or not ds.attrs.get("ndvi_file"):
+        return None
+    try:
+        new = cached_ndvi(ds.ndvi_file)
+        old = cached_ndvi(ds.previous_ndvi_file)
+        if new.qa != old.qa or new.period_date <= old.period_date:
+            return None
+        mask = selection(new, lat, lon, geometry)
+        i, j = np.where(mask)
+        if not i.size:
+            return None
+        # Match each selected pixel to its previous composite on common support.
+        y, x = new.latitude.values[i], new.longitude.values[j]
+        iy = old.indexes["latitude"].get_indexer(
+            y, method="nearest", tolerance=abs(float(old.latitude.diff("latitude")[0])) / 2
+        )
+        ix = old.indexes["longitude"].get_indexer(
+            x, method="nearest", tolerance=abs(float(old.longitude.diff("longitude")[0])) / 2
+        )
+        delta = new.NDVI.values[i, j] - old.NDVI.values[iy, ix]
+        valid = (iy >= 0) & (ix >= 0) & np.isfinite(delta)
+        if "acquisition_day" in new and "acquisition_day" in old:
+            elapsed = new.acquisition_day.values[i, j] - old.acquisition_day.values[iy, ix]
+            valid &= (elapsed > 0) & (elapsed <= 32)
+            valid &= (new.quality_rank.values[i, j] == 2) & (old.quality_rank.values[iy, ix] == 2)
+        return (
+            round(float(np.average(delta[valid], weights=np.cos(np.radians(y[valid])))), 4)
+            if valid.any()
+            else None
+        )
+    except Exception:
+        logger.exception("NDVI trend unavailable")
+        return None
+
+
+def summarize(field, mask, area, key, district, expired):
+    valid = mask & np.isfinite(field)
+    values, weights = field[valid], area[valid]
+    result = dict(
+        mean=None,
+        maximum=None,
+        p90=None,
+        p95=None,
+        coverage_pct=0,
+        categories=[],
+        alert=None,
+        valid_km2=float(weights.sum()),
+    )
+    if not values.size:
+        return result
+    total = area[mask].sum()
+    order = np.argsort(values)
+    cumulative = np.cumsum(weights[order])
+
+    def quantile(q):
+        return float(values[order[np.searchsorted(cumulative, weights.sum() * q)]])
+
+    result.update(
+        mean=float(np.average(values, weights=weights)) if district else float(values[0]),
+        maximum=float(values.max()),
+        p90=quantile(0.90),
+        p95=quantile(0.95),
+        coverage_pct=float(100 * weights.sum() / total),
+    )
+    if key not in SCALES:
+        return result
+    levels = SCALES[key]["levels"]
+    classes = np.searchsorted(levels, values, side="right") - 1
+    for idx, lower in enumerate(levels):
+        km = float(weights[classes == idx].sum())
+        result["categories"].append(dict(level=idx, km2=km, pct=100 * km / total))
+        if expired or key != "fwi":
+            continue
+        high = valid & (field >= lower)
+        adjacent = (high[1:] & high[:-1]).any() or (high[:, 1:] & high[:, :-1]).any()
+        if not district and high.any():
+            result["alert"] = idx
+        elif (
+            district
+            and adjacent
+            and area[high].sum() >= 0.10 * total
+            and (idx > 0 or result["coverage_pct"] >= 90)
+        ):
+            result["alert"] = idx
+    return result
+
+
+def summary(ds, lat, lon, geometry):
+    mask = selection(ds, lat, lon, geometry)
+    # Spherical 0.05 degree cells, include polygon centres only.
+    y = ds.latitude.values
+    dx = np.radians(abs(float(ds.longitude[1] - ds.longitude[0])))
+    dy = abs(y[1] - y[0]) / 2
+    area = np.broadcast_to(
+        (6371**2 * dx * (np.sin(np.radians(y + dy)) - np.sin(np.radians(y - dy))))[:, None], mask.shape
+    )
+    dates = ds.indexes["time"].strftime("%Y-%m-%d").tolist()
+    expired = stale(ds)
+    result = dict(
+        dates=dates,
+        time=dates,
+        stale=expired,
+        quality={k: v.item() if isinstance(v, np.generic) else v for k, v in ds.attrs.items()},
+        scales=SCALES,
+        district=bool(geometry),
+        statistics={},
+        raw_data=[],
+    )
+    fields = dict(
+        temperature=NAMES["tas"],
+        rainfall=NAMES["pr"],
+        rh=NAMES["hurs"],
+        wind=NAMES["wind"],
+        fwi="fwi",
+        fopi="fopi",
+        rain_noon="pr",
+    )
+    if "relatif" in ds:
+        fields["relatif"] = "relatif"
+    for name, var in fields.items():
+        stats = [summarize(field, mask, area, name, bool(geometry), expired) for field in ds[var].values]
+        if name in SCALES:
+            result["statistics"][name] = stats
+        # Do not average ordinal percentile categories.
+        if name == "relatif" and geometry:
+            for row in stats:
+                row["mean"] = None
+        result[name] = [row["mean"] for row in stats]
+        for date, value in zip(dates, result[name]):
+            parameter = {
+                "temperature": "Temperature (°C)",
+                "wind": "Wind Speed (m/s)",
+                "rh": "Relative Humidity (%)",
+                "rainfall": "Precipitation (mm)",
+                "fwi": "FWI",
+                "fopi": "FOPI",
+                "rain_noon": "24h precipitation to noon (mm)",
+                "relatif": "Relative FWI class",
+            }[name]
+            result["raw_data"].append(dict(time=date, parameter=parameter, value=value))
+    for key in ("tas", "hurs", "wind"):
+        if key in ds:
+            result[key + "_noon"] = [
+                summarize(field, mask, area, key, bool(geometry), expired)["mean"]
+                for field in ds[key].values
+            ]
+    if "lai" in ds:
+        result["lai"] = summarize(ds.lai.values, mask, area, "lai", bool(geometry), expired)["mean"]
+        result["lai_coverage_pct"] = summarize(
+            ds.lai_fraction.values * 100, mask, area, "lai", bool(geometry), expired
+        )["mean"]
+        if "lai_sources" in ds:
+            flags = ds.lai_sources.values[mask].astype("int32")
+            used = int(np.bitwise_or.reduce(flags, initial=0))
+            result["lai_periods"] = [
+                item for i, item in enumerate(json.loads(ds.lai_inputs)) if used & (1 << i)
+            ]
+            result["lai_composite_cells"] = int(np.count_nonzero(flags & (flags - 1)))
+    if "ndvi_fraction" in ds:
+        result["ndvi_coverage_pct"] = summarize(
+            ds.ndvi_fraction.values * 100, mask, area, "ndvi", bool(geometry), expired
+        )["mean"]
+    if "ndvi_marginal_fraction" in ds:
+        result["ndvi_marginal_pct"] = summarize(
+            ds.ndvi_marginal_fraction.values * 100, mask, area, "ndvi", bool(geometry), expired
+        )["mean"]
+    cell_bounds = None
+    if not geometry and mask.any():
+        i, j = np.argwhere(mask)[0]
+        x = ds.longitude.values
+        half_width = abs(x[1] - x[0]) / 2
+        cell_bounds = (y[i] - dy, x[j] - half_width, y[i] + dy, x[j] + half_width)
+    result["fire_info"] = compute_fire_proximity_firms(geometry, lat, lon, cell_bounds=cell_bounds)
+    result["ndvi_trend"] = compute_ndvi_trend_from_files(ds, lat, lon, geometry)
+    return result
+
+
+@forecast_bp.route("/api/forecast/summary", methods=["POST"])
 def get_forecast_summary():
     data = request.get_json() or {}
-    lat = data.get('lat')
-    lon = data.get('lon')
-    geometry_dict = data.get('geometry')
-    location_name = data.get('name')
-
-    if lat is not None: lat = float(lat)
-    if lon is not None: lon = float(lon)
-
+    geometry = data.get("geometry")
+    lat = lon = None
     try:
-        forecast_dates = get_fire_index_dates()
-    except Exception as e:
-        return jsonify({
-            "status": "error",
-            "error": (
-                "Precomputed FWI/FOPI forecast is not available. "
-                "Run the scheduled operational refresh before using the "
-                f"forecast summary. Details: {e}"
-            )
-        }), 503
-
-    temperature = extract_series(
-        lambda d: get_daily_weather_field("temp_2m_celsius", d), lat=lat, lon=lon, geometry_dict=geometry_dict,
-    )
-    rainfall = extract_series(
-        lambda d: get_daily_weather_field("precipitation_surface_mm", d), lat=lat, lon=lon, geometry_dict=geometry_dict,
-    )
-    rh = extract_series(
-        lambda d: get_daily_weather_field("relative_humidity_2m", d), lat=lat, lon=lon, geometry_dict=geometry_dict,
-    )
-    wind = extract_series(
-        lambda d: get_daily_weather_field("wind_speed_10m", d), lat=lat, lon=lon, geometry_dict=geometry_dict,
-    )
-    fwi_series = extract_series(
-        lambda d: get_fire_index_field("fwi", d), lat=lat, lon=lon, geometry_dict=geometry_dict,
-    )
-    fopi_series = extract_series(
-        lambda d: get_fire_index_field("fopi", d), lat=lat, lon=lon, geometry_dict=geometry_dict,
-    )
-
-    rainfall = [round(v, 2) for v in rainfall]
-    rh = [round(v, 1) for v in rh]
-    temperature = [round(v, 1) for v in temperature]
-    wind = [round(v, 1) for v in wind]
-    fwi_formatted = [round(v, 1) for v in fwi_series]
-    fopi_formatted = [round(v, 2) for v in fopi_series]
-
-    fire_info = compute_fire_proximity_firms(geometry_dict, lat, lon)
-    ndvi_trend = compute_ndvi_trend_from_files(lat, lon, geometry_dict)
-
-    raw_data = []
-    param_map = [
-        ("Temperature (°C)", temperature),
-        ("Precipitation (mm)", rainfall),
-        ("Relative Humidity (%)", rh),
-        ("Wind Speed (m/s)", wind),
-        ("FWI", fwi_formatted),
-        ("FOPI", fopi_formatted)
-    ]
-
-    for day_idx in range(NUM_DAYS):
-        day_label = "Today" if day_idx == 0 else f"Day +{day_idx}"
-        for param_name, series_data in param_map:
-            raw_data.append({
-                "time": day_label,
-                "parameter": param_name,
-                "value": series_data[day_idx]
-            })
-
-    return jsonify({
-        "status": "success",
-        "name": location_name or (f"Point ({lat}, {lon})" if lat else "Selected Region"),
-        "temperature": temperature,
-        "rainfall": rainfall,
-        "rh": rh,
-        "wind": wind,
-        "fwi": fwi_formatted,
-        "fopi": fopi_formatted,
-        "dates": forecast_dates[:NUM_DAYS],
-        "time": forecast_dates[:NUM_DAYS],
-        "fire_info": fire_info,
-        "ndvi_trend": ndvi_trend,
-        "raw_data": raw_data
-    })
+        if geometry:
+            if shape(geometry).geom_type not in ("Polygon", "MultiPolygon"):
+                raise ValueError
+        else:
+            lat, lon = float(data["lat"]), float(data["lon"])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return jsonify(status="error", error="Coordonnées invalides"), 400
+    try:
+        ds = _load_precomputed_fire_index_dataset()
+        result = summary(ds, lat, lon, geometry)
+        return jsonify(status="success", name=data.get("name") or f"Point ({lat}, {lon})", **result)
+    except FileNotFoundError:
+        return jsonify(status="error", error="Prévision indisponible"), 503
+    except Exception:
+        logger.exception("Forecast processing error")
+        return jsonify(status="error", error="Erreur de calcul de la prévision"), 500

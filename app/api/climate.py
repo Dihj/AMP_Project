@@ -4,7 +4,9 @@ import numpy as np
 from flask import Blueprint, request, jsonify, current_app
 from shapely.geometry import shape, Point
 from app.scripts.climate_calc import (
-    generate_climate_png, 
+    generate_climate_png,
+    MONTHS,
+    current_month,
     DATA_CACHE, 
     preload_climate_data
 )
@@ -16,7 +18,9 @@ climate_bp = Blueprint('climate', __name__, url_prefix='/api/climate')
 def get_climate_raster():
     """Generates Base64 PNG image overlay and geographic bounds for Leaflet."""
     raw_param = request.args.get('param', 'Rain')
-    time_step = request.args.get('time', 'Jan')
+    time_step = request.args.get('time') or current_month()
+    if time_step not in MONTHS:
+        return jsonify(status="error", error="Mois invalide"), 400
     fixed_scale = request.args.get('fixed', 'false').lower() == 'true'
 
     param_map = {

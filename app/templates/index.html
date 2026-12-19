@@ -65,9 +65,11 @@
       <div class="panel-section">
         <div class="layer-control">
           <div class="layer-item">
-            <span><i class="fa-solid fa-fire-flame-curved"></i> Feux active (dernières 24h)</span>
+            <span><i class="fa-solid fa-fire-flame-curved"></i> Détections MODIS (24 h)
+              <small id="firms-status" role="status">Chargement…</small>
+            </span>
             <div class="layer-actions">
-              <i id="toggle-fire-btn" class="fa-solid fa-eye active-icon" title="Toggle Fire Layer on Right Map"></i>
+              <i id="toggle-fire-btn" class="fa-solid fa-eye active-icon" title="Afficher ou masquer les détections"></i>
             </div>
           </div>
 
@@ -90,7 +92,7 @@
             
               <!-- Protected Areas Checkbox -->
               <label class="checkbox-item">
-                <input type="checkbox" id="chk-protected-areas" class="layer-checkbox" data-layer="PA">
+                <input type="checkbox" id="chk-protected-areas" class="layer-checkbox" data-layer="PA" checked>
                 <span><i class="fa-solid fa-tree"></i> Aire protégée </span>
               </label>
             </div>
@@ -159,8 +161,9 @@
               <h3>Sources de données</h3>
               <ul>
                 <li>Prévisions météo : pour le moment, AIFS de l'ECMWF.</li>
-                <li>Végétation : MODIS NDVI, produit 16 jours à 250 m.</li>
-                <li>Feux actifs : NASA FIRMS, détections MODIS/VIIRS.</li>
+                <li>Surface foliaire · Terra MODIS à 500 m ou Sentinel-3 à 300 m via Copernicus CDS.</li>
+                <li>Verdure · MODIS NDVI, produit 16 jours à 250 m.</li>
+                <li>Feux actifs : NASA FIRMS, détections MODIS.</li>
                 <li>Climatologie : ENACTSv4 Madagascar.</li>
                 <li>Limites administratives et aires protégées.</li>
               </ul>
@@ -171,14 +174,14 @@
               <p>
                 Le FWI, ou Fire Weather Index, vient du système canadien de danger
                 d'incendie. Il utilise la température, l'humidité relative, le vent
-                et la pluie journalière pour estimer un niveau de danger lié aux
+                à midi local et la pluie des 24 heures précédentes pour estimer un niveau de danger lié aux
                 conditions météo.
               </p>
               <p>
-                Le FOPI est un indicateur opérationnel de probabilité d'occurrence
-                de feu. Dans cette application, il combine le FWI, l'état de la
-                végétation estimé par le NDVI, et la climatologie mensuelle des feux avec les feux actifs des dernières 24 h.
-
+                Le FOPI associe le FWI à l’indice de surface foliaire (LAI) selon la variante ajustée aux surfaces brûlées de Di Giuseppe (2023). Le NDVI reste consultable séparément.
+                Ce score de 0 à 1 mesure un risque relatif. Sa calibration à Madagascar reste à valider. Les détections FIRMS sont affichées séparément.
+                Le FWI relatif situe le FWI du jour par rapport aux FWI historiques du même mois et de la même maille (P90, P95, P99). Il ne tient compte ni des feux actifs ni des détections historiques. Ces produits sont indépendants de la
+                <a href="https://www.meteomadagascar.mg/vigilance/">vigilance officielle de la DGM</a>.
               </p>
             </article>
 
