@@ -17,7 +17,7 @@ from rasterio.transform import from_bounds
 
 from app.core.products import DATA, ROOT, stale
 from app.core.raster import overlay
-from app.core.weather import DAY, FIELDS, HOUR, NOON, daily_inputs, first_day
+from app.core.weather import DAY, FIELDS, HOUR, NOON, RATE, daily_inputs, first_day, run
 from app.scripts.spatial_calc import get_geojson_from_shapefile
 
 matplotlib.use("Agg")
@@ -48,6 +48,34 @@ def land_grid():
 
 def regrid_and_mask_to_land(ds):
     return ds.interp(latitude=LAT, longitude=LON).where(land_grid())
+
+
+class IncompleteCycle(ValueError):
+    """Missing native weather in an indexed cycle, distinct from a read or schema error."""
+
+
+def validate_native_cycle(part, stamp, hours):
+    if not part.sizes["latitude"] or not part.sizes["longitude"]:
+        raise ValueError("AIFS grid does not intersect the Madagascar region")
+    leads = pd.TimedeltaIndex(part.lead_time.values)
+    if (
+        not len(leads)
+        or leads[0] != 0 * HOUR
+        or leads[-1] != hours * HOUR
+        or (leads[1:] - leads[:-1] > 6 * HOUR).any()
+    ):
+        raise IncompleteCycle(f"Incomplete native AIFS run {stamp}: missing lead through +{hours}h")
+    run(part)  # Reject changed units, time coordinates or interval conventions.
+    for key in FIELDS:
+        # Lead zero has no preceding rain interval, but is a real instantaneous sample.
+        field = part[key].isel(lead_time=slice(1 if key == RATE else 0, None))
+        valid = np.isfinite(field)
+        if key == RATE:
+            valid = valid & (field >= 0)
+        bad = ~valid.all(dim=("latitude", "longitude", "init_time"))
+        if bool(bad.any()):
+            lead = field.lead_time.values[np.flatnonzero(bad.values)[0]] / np.timedelta64(1, "h")
+            raise IncompleteCycle(f"Incomplete native AIFS run {stamp}: {key} at +{lead:g}h")
 
 
 class Archive:
@@ -104,9 +132,8 @@ class Archive:
         finally:
             if self.paths:
                 ds.close()
+        validate_native_cycle(part, stamp, hours)
         if not self.paths:
-            if not all(bool(np.isfinite(part[key].isel(lead_time=slice(1, None))).all()) for key in FIELDS):
-                raise ValueError(f"Incomplete native AIFS run {stamp}")
             folder = ROOT / "aifs"
             folder.mkdir(parents=True, exist_ok=True)
             dest = folder / f"{stamp:%Y%m%d%H}_{hours}.zarr"
@@ -117,9 +144,25 @@ class Archive:
                     stage.rename(dest)
         return regrid_and_mask_to_land(part)
 
+    @lru_cache(maxsize=2)
+    def short_lead(self, date):
+        """Choose one complete run for noon and the next day's rain boundary."""
+        at = date + NOON
+        candidates = self.times[(self.times >= date) & (self.times <= at)]
+        for stamp in reversed(candidates):
+            try:
+                cycle = self.read(stamp)
+            except IncompleteCycle as exc:
+                logger.warning("%s. Rejecting this short-lead cycle.", exc)
+                continue
+            if stamp != candidates[-1]:
+                logger.warning("Using alternate AIFS cycle %s UTC for %s", stamp, date.date())
+            return cycle
+        raise IncompleteCycle(f"No complete short-lead AIFS cycle for {date.date()} at or before 09 UTC")
+
     def historical(self, date):
-        current = self.read(self.at_or_before(date + NOON))
-        prior = self.read(self.at_or_before(date + NOON - DAY))
+        current = self.short_lead(date)
+        prior = self.short_lead(date - DAY)
         return daily_inputs(current, prior, [date])
 
     def operational_cycle(self, now):
@@ -134,10 +177,8 @@ class Archive:
     def forecast(self, stamp=None):
         stamp = self.operational_cycle(pd.Timestamp.now("UTC")) if stamp is None else pd.Timestamp(stamp)
         dates = pd.date_range(first_day(stamp), periods=FORECAST_HORIZON_DAYS)
-        prior_stamp = self.at_or_before(dates[0] + NOON - DAY)
-        # Cover all calendar-day samples as well as the earlier noon window.
-        hours = int(np.ceil((stamp - prior_stamp) / (6 * HOUR))) * 6
-        prior = self.read(prior_stamp, max(30, hours))
+        # A 00 UTC prior through +30 h covers even the next day's 06 UTC cycle.
+        prior = self.short_lead(dates[0] - DAY)
         current = self.read(stamp, 120 if stamp.hour >= 12 else 96)
         return (daily_inputs(current, prior, dates), daily_inputs(current, prior, dates, calendar=True))
 
